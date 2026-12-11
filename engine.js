@@ -12,7 +12,19 @@ export const CFG = {
   oosFraction: 0.30,
 };
 
+// Gold and silver: Binance USDT-M TradFi perpetuals. Researched on 2000-2026 daily futures data:
+// long-only with the metal's own EMA100 filter; shorts lost money on both, so they are disabled.
+export const METALS = ["XAUUSDT", "XAGUSDT"];
+export const METAL_INFO = {
+  XAUUSDT: { name: "Altın", unit: "ons", evidence: "strong",
+    res: { trades: 122, win: 45.1, avgR: 0.891, pf: 2.88, totalR: 108.7, oosAvgR: 0.832, randomR: 0.397, randomP95: 0.744, grid: "36/36", gridPF: 2.42, losingYears: 7, years: 26, shortR: -0.397 } },
+  XAGUSDT: { name: "Gümüş", unit: "ons", evidence: "weak",
+    res: { trades: 139, win: 38.8, avgR: 0.425, pf: 1.74, totalR: 59.1, oosAvgR: 0.779, randomR: 0.332, randomP95: 0.88, grid: "36/36", gridPF: 1.60, losingYears: 11, years: 26, shortR: -0.143 } },
+};
+const isMetal = s => METALS.includes(s);
+
 const API = "https://data-api.binance.vision/api/v3";
+const FAPI = "https://fapi.binance.com/fapi/v1";
 export const DAY = 86_400_000;
 
 // ---------------------------------------------------------------- data
@@ -23,15 +35,21 @@ export async function loadDaily(sym, { force = false } = {}) {
     try { rows = JSON.parse(localStorage.getItem(key))?.rows || []; } catch { rows = []; }
   }
   const now = Date.now();
-  const lastClosed = Math.floor(now / DAY) * DAY - DAY;     // open time of the last closed day
+  let lastClosed = Math.floor(now / DAY) * DAY - DAY;       // open time of the last closed day
+  if (isMetal(sym)) while ([0, 6].includes(new Date(lastClosed).getUTCDay())) lastClosed -= DAY;
   if (!rows.length || rows[rows.length - 1][0] < lastClosed) {
     let start = rows.length ? rows[rows.length - 1][0] + DAY : CFG.start;
+    const url = isMetal(sym) ? `${FAPI}/klines` : `${API}/klines`, lim = isMetal(sym) ? 1500 : 1000;
     for (;;) {
-      const r = await fetch(`${API}/klines?symbol=${sym}&interval=1d&startTime=${start}&limit=1000`);
+      const r = await fetch(`${url}?symbol=${sym}&interval=1d&startTime=${start}&limit=${lim}`);
       if (!r.ok) throw new Error(`${sym}: HTTP ${r.status}`);
       const d = await r.json();
-      for (const k of d) if (k[0] + DAY <= now) rows.push([k[0], +k[1], +k[2], +k[3], +k[4]]);
-      if (d.length < 1000) break;
+      for (const k of d) {
+        if (k[0] + DAY > now) continue;                                   // still-open day
+        if (isMetal(sym) && [0, 6].includes(new Date(k[0]).getUTCDay())) continue;   // metals: weekday bars, as researched
+        rows.push([k[0], +k[1], +k[2], +k[3], +k[4]]);
+      }
+      if (d.length < lim) break;
       start = d[d.length - 1][0] + DAY;
     }
     const seen = new Set();
@@ -42,21 +60,29 @@ export async function loadDaily(sym, { force = false } = {}) {
 }
 
 export async function livePrices(symbols) {
-  const r = await fetch(`${API}/ticker/price?symbols=${encodeURIComponent(JSON.stringify(symbols))}`);
-  if (!r.ok) throw new Error(`price HTTP ${r.status}`);
-  return Object.fromEntries((await r.json()).map(x => [x.symbol, +x.price]));
+  const spot = symbols.filter(s => !isMetal(s)), met = symbols.filter(isMetal);
+  const out = {};
+  const jobs = [];
+  if (spot.length) jobs.push(fetch(`${API}/ticker/price?symbols=${encodeURIComponent(JSON.stringify(spot))}`)
+    .then(r => { if (!r.ok) throw new Error(`price HTTP ${r.status}`); return r.json(); })
+    .then(a => a.forEach(x => { out[x.symbol] = +x.price; })));
+  for (const s of met) jobs.push(fetch(`${FAPI}/ticker/price?symbol=${s}`).then(r => r.ok ? r.json() : null)
+    .then(x => { if (x) out[s] = +x.price; }).catch(() => {}));
+  await Promise.all(jobs);
+  return out;
 }
 
 // Binance USDT-M futures order minimums (needed to short). Fallback = values read 2026-12-11.
 const RULES_FALLBACK = {
   BTCUSDT: [50, 0.001], ETHUSDT: [20, 0.001], SOLUSDT: [5, 0.01], BNBUSDT: [5, 0.01], XRPUSDT: [5, 0.1],
   DOGEUSDT: [5, 1], AVAXUSDT: [5, 1], LINKUSDT: [20, 0.01], ADAUSDT: [5, 1], LTCUSDT: [20, 0.001],
+  XAUUSDT: [5, 0.001], XAGUSDT: [5, 0.001],
 };
 export async function futuresRules(symbols) {
   const key = "inditaktor:rules";
   try {
     const c = JSON.parse(localStorage.getItem(key));
-    if (c && Date.now() - c.at < DAY) return c.rules;
+    if (c && Date.now() - c.at < DAY && symbols.every(s => c.rules[s])) return c.rules;
   } catch { /* ignore */ }
   const rules = Object.fromEntries(symbols.map(s => [s, { minN: RULES_FALLBACK[s][0], step: RULES_FALLBACK[s][1], live: false }]));
   try {
@@ -112,14 +138,14 @@ export function prepare(rows, btcBiasByTime) {
   return { t, o, h, l, c, a, e, bias, hh, ll, btc, n: rows.length };
 }
 
-export function signals(p) {
+export function signals(p, longOnly = false) {
   const sig = [];
   for (let i = 0; i < p.n; i++) {
     if (Number.isNaN(p.a[i]) || Number.isNaN(p.hh[i])) continue;
     const b = p.bias[i];
     if (p.c[i] > p.hh[i] && b > 0 && p.btc[i] > 0)
       sig.push({ i, side: 1, stop: p.c[i] - CFG.stopAtr * p.a[i] });
-    else if (p.c[i] < p.ll[i] && b < 0 && p.btc[i] < 0)
+    else if (!longOnly && p.c[i] < p.ll[i] && b < 0 && p.btc[i] < 0)
       sig.push({ i, side: -1, stop: p.c[i] + CFG.stopAtr * p.a[i] });
   }
   return sig;
@@ -225,5 +251,17 @@ export async function runAll({ force = false, onProgress } = {}) {
       trig: triggers(p), lastClose: p.c[p.n - 1], lastTime: p.t[p.n - 1] };
     all = all.concat(trades);
   }
-  return { perSymbol, trades: all, btcBias: btcP.bias[btcP.n - 1], asOf: btcP.t[btcP.n - 1] };
+  // metals: own EMA100 filter (no BTC), long only. A failed metal feed must not break the crypto view.
+  let metalTrades = [];
+  await Promise.all(METALS.map(async s => {
+    try {
+      const p = prepare(await loadDaily(s, { force }), null);
+      if (p.n < CFG.emaBias + 5) return;
+      const { trades, pending } = simulate(s, p, signals(p, true));
+      perSymbol[s] = { p, trades, pending, open: trades.find(t => t.reason === "open") || null,
+        trig: triggers(p), lastClose: p.c[p.n - 1], lastTime: p.t[p.n - 1], metal: true };
+      metalTrades = metalTrades.concat(trades);
+    } catch { /* leave the metal out */ }
+  }));
+  return { perSymbol, trades: all, metalTrades, btcBias: btcP.bias[btcP.n - 1], asOf: btcP.t[btcP.n - 1] };
 }

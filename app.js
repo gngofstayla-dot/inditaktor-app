@@ -1,4 +1,6 @@
-import { SYMBOLS, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js";
+import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js";
+
+const ALL = [...SYMBOLS, ...METALS];
 
 const $ = s => document.querySelector(s);
 const view = $("#view");
@@ -25,7 +27,11 @@ const fR = (x, d = 2) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "R";
 const fPct = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "%";
 const fDate = t => { const d = new Date(t); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`; };
 const fUsd = (x, sign = false) => (sign ? (x >= 0 ? "+" : "−") : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) >= 100 ? 0 : 2 }) + " USDT";
-const coin = s => s.replace("USDT", "");
+const coin = s => METAL_INFO[s] ? METAL_INFO[s].name : s.replace("USDT", "");
+const evBadge = s => METAL_INFO[s] ? (METAL_INFO[s].evidence === "strong"
+  ? `<span class="badge ev-strong">GÜÇLÜ KANIT</span>` : `<span class="badge ev-weak">ZAYIF KANIT</span>`) : "";
+// typical / widest initial stop (%) from the 2000-2026 metal research (Binance history is too short)
+const METAL_STOPS = { XAUUSDT: [2.27, 6.35], XAGUSDT: [3.47, 8.85] };
 const cls = x => x >= 0 ? "pos" : "negc";
 const sideBadge = side => side === 1 ? `<span class="badge long">LONG</span>` : `<span class="badge short">SHORT</span>`;
 const price = s => S.prices[s] ?? S.res?.perSymbol[s].lastClose;
@@ -47,7 +53,7 @@ async function refreshAll(force = false) {
   try {
     const [res, rules] = await Promise.all([
       runAll({ force, onProgress: (d, n) => setStatus(`Veri ${d}/${n}`) }),
-      futuresRules(SYMBOLS),
+      futuresRules(ALL),
     ]);
     S.res = res; S.rules = rules;
     await refreshPrices();
@@ -60,7 +66,7 @@ async function refreshAll(force = false) {
 
 async function refreshPrices() {
   try {
-    S.prices = await livePrices(SYMBOLS);
+    S.prices = { ...S.prices, ...(await livePrices(ALL)) };
     S.priceTime = new Date();
   } catch (e) { /* keep last prices */ }
   updateStatus();
@@ -91,7 +97,7 @@ function need(sym) {
   const r = S.rules[sym], px = price(sym);
   const minOrder = Math.max(r.minN, r.step * px);
   const stops = S.res.perSymbol[sym].trades.map(t => t.risk / t.entry * 100);
-  const typ = median(stops), worst = Math.max(...stops);
+  const [typ, worst] = METAL_STOPS[sym] || [median(stops), Math.max(...stops)];
   return { minOrder, typ, worst, balTyp: minOrder * typ / S.risk, balWorst: minOrder * worst / S.risk };
 }
 
@@ -267,7 +273,35 @@ function viewIslemler() {
     }
     h += `</div>`;
   }
-  return h;
+  return h + metalSection();
+}
+
+// gold & silver: long only, own EMA100 filter
+function metalSection() {
+  const ps = S.res.perSymbol;
+  const have = METALS.filter(s => ps[s]);
+  let h = `<h2>Altın & Gümüş · yalnızca long</h2>`;
+  if (!have.length) return h + `<div class="card muted">Altın/gümüş verisi şu an alınamadı.</div>`;
+  for (const s of have) {
+    const x = ps[s], px = price(s);
+    if (x.open) {
+      const m = metrics(x.open);
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(1)}${evBadge(s)}<span class="since">${m.days}. gün</span><span class="chev">${ICON.chev}</span></div>
+        ${sparkline(x.p, x.open)}
+        <div class="kv"><div><span>Giriş</span><b>${fmt(x.open.entry)}</b></div><div><span>Anlık fiyat</span><b>${fmt(m.px)}</b></div><div><span>Güncel stop</span><b>${fmt(x.open.stop)}</b></div>
+        <div><span>Açık kâr</span><b class="${cls(m.openR)}">${fR(m.openR)}</b></div><div><span>Stopta kilitli</span><b class="${cls(m.lockR)}">${fR(m.lockR)}</b></div><div><span>Stopa uzaklık</span><b class="${m.room <= 0 ? "negc" : ""}">${Math.abs(m.room).toFixed(1)}%</b></div></div></button>`;
+    } else if (x.pending) {
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(1)}<span class="badge new">YENİ</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
+        <div class="kv"><div><span>Giriş ≈</span><b>${fmt(px)}</b></div><div><span>İlk stop</span><b>${fmt(x.pending.stop)}</b></div><div><span>Stop mesafesi</span><b>${(Math.abs(px - x.pending.stop) / px * 100).toFixed(2)}%</b></div></div></button>`;
+    } else {
+      const g = x.trig;
+      const txt = g.bias > 0 ? `LONG tetik: kapanış &gt; <b>${fmt(g.hi)}</b> (${fPct((g.hi / px - 1) * 100)})`
+        : `Bekle: fiyat EMA100'ün altında (${fmt(x.p.e[x.p.n - 1])}). Metallerde short açılmaz.`;
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span><span class="small muted">${fmt(px)} $</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
+        ${sparkline(x.p, null)}<div class="small">${txt}</div></button>`;
+    }
+  }
+  return h + `<div class="small muted note">Kaynak: Binance XAUUSDT / XAGUSDT vadeli. Hafta içi günlük kapanışlar kullanılır. Gümüşte kanıt zayıf: geçmiş testte rastgele girişten belirgin şekilde iyi değil.</div>`;
 }
 
 // ---------------------------------------------------------------- coin detail
@@ -277,7 +311,7 @@ function viewDetail(sym) {
   const closed = ps.trades.filter(x => x.reason !== "open");
   const shown = t || closed[closed.length - 1];
   let h = `<div class="detail-head"><button class="icon-btn back" id="back" aria-label="Geri">${ICON.back}</button>
-    <div><div class="sym big">${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`}</div>
+    <div><div class="sym big">${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`} ${evBadge(sym)}</div>
     <div class="small muted">Anlık ${fmt(px)} USDT</div></div></div>`;
 
   h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div></div>`;
@@ -304,8 +338,8 @@ function viewDetail(sym) {
       <div><span>20 gün en yüksek</span><b>${fmt(g.hi)}</b><em>${fPct((g.hi / px - 1) * 100)}</em></div>
       <div><span>20 gün en düşük</span><b>${fmt(g.lo)}</b><em>${fPct((g.lo / px - 1) * 100)}</em></div>
       <div><span>EMA100</span><b>${fmt(p.e[p.n - 1])}</b></div>
-      <div><span>Coin trendi</span><b>${g.bias > 0 ? "Yukarı" : g.bias < 0 ? "Aşağı" : "–"}</b></div>
-      <div><span>BTC trendi</span><b>${g.btc > 0 ? "Yukarı" : g.btc < 0 ? "Aşağı" : "–"}</b></div>
+      <div><span>${ps.metal ? "Trend (EMA100)" : "Coin trendi"}</span><b>${g.bias > 0 ? "Yukarı" : g.bias < 0 ? "Aşağı" : "–"}</b></div>
+      ${ps.metal ? `<div><span>Yön</span><b>Yalnızca long</b></div>` : `<div><span>BTC trendi</span><b>${g.btc > 0 ? "Yukarı" : g.btc < 0 ? "Aşağı" : "–"}</b></div>`}
       <div><span>Olası ilk stop</span><b>${(CFG.stopAtr * g.atr / px * 100).toFixed(1)}%</b></div>
     </div></div>`;
   }
@@ -313,7 +347,8 @@ function viewDetail(sym) {
   const st = stats(ps.trades, S.risk);
   const sh = ps.trades.filter(x => x.side === -1), lg = ps.trades.filter(x => x.side === 1);
   const tot = a => a.reduce((x, y) => x + y.R, 0);
-  h += `<h2>${coin(sym)} geçmiş test · 2022'den beri</h2><div class="card"><div class="kv">
+  if (ps.metal) h += metalResearch(sym);
+  else h += `<h2>${coin(sym)} geçmiş test · 2022'den beri</h2><div class="card"><div class="kv">
     <div><span>İşlem</span><b>${st.trades}</b></div>
     <div><span>Kazanma</span><b>${st.trades ? st.winRate.toFixed(0) + "%" : "–"}</b></div>
     <div><span>Toplam</span><b class="${cls(st.totalR || 0)}">${st.trades ? fR(st.totalR, 1) : "–"}</b></div>
@@ -323,6 +358,7 @@ function viewDetail(sym) {
   </div></div>`;
   const last = [...ps.trades].reverse().slice(0, 8);
   if (last.length) {
+    if (ps.metal) h += `<h2>Binance verisinde son işlemler</h2>`;
     h += `<div class="card"><table><thead><tr><th>Yön</th><th>Giriş</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
     for (const x of last)
       h += `<tr><td>${x.side === 1 ? "Long" : "Short"}</td><td>${fDate(x.entryTime)}</td><td>${x.bars}</td><td class="${x.reason === "open" ? "" : cls(x.R)}">${x.reason === "open" ? "açık" : fR(x.R)}</td></tr>`;
@@ -350,6 +386,26 @@ function viewDetail(sym) {
     timeChart($("#dchart"), { times, series, hlines: hl, H: 240, yFmt: v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : +v.toPrecision(3),
       tipRows: i => `<b>${fDate(times[i])}</b><br>` + series.filter(s => s.values[i] != null && !Number.isNaN(s.values[i])).map(s => `${s.name}: ${fmt(s.values[i])}`).join("<br>") });
   } };
+}
+
+// 2000-2026 research card for a metal (computed offline on daily futures data)
+function metalResearch(sym) {
+  const i = METAL_INFO[sym], r = i.res;
+  const beats = r.avgR > r.randomP95;
+  return `<h2>${i.name} araştırması · 2000–2026 · yalnızca long</h2><div class="card"><div class="kv">
+    <div><span>İşlem</span><b>${r.trades}</b><em>26 yılda</em></div>
+    <div><span>Kazanma</span><b>${r.win.toFixed(0)}%</b></div>
+    <div><span>Ort. işlem</span><b class="pos">${fR(r.avgR)}</b></div>
+    <div><span>Profit factor</span><b>${r.pf.toFixed(2)}</b></div>
+    <div><span>Test dışı dönem</span><b class="pos">${fR(r.oosAvgR)}</b><em>son %30</em></div>
+    <div><span>Rastgele giriş</span><b>${fR(r.randomR)}</b><em>aynı stop/çıkış</em></div>
+    <div><span>Parametre testi</span><b>${r.grid}</b><em>kârlı, medyan PF ${r.gridPF.toFixed(2)}</em></div>
+    <div><span>Zararlı yıl</span><b>${r.losingYears}/${r.years}</b></div>
+    <div><span>Short (denendi)</span><b class="negc">${fR(r.shortR)}</b><em>kapalı</em></div>
+  </div><div class="small note ${beats ? "" : "negc"}">${beats
+    ? `Sistem rastgele long girişlerin %95'inden daha iyi sonuç verdi: zamanlamanın gerçek bir katkısı var.`
+    : `Sistem rastgele long girişlerden belirgin şekilde iyi değil (rastgelenin %95'lik sınırı ${fR(r.randomP95)}). Kârın çoğu fiyatın uzun vadeli yükselişinden ve izleyen stoptan geliyor. Dikkatli kullan.`}</div>
+    <div class="small muted note">Veri: günlük vadeli kapanışlar (GC, SI). Komisyon %0,05 + kayma %0,02 dahil. Dolar endeksi (DXY) filtresi denendi, altında fark yaratmadığı için eklenmedi.</div></div>`;
 }
 
 // ---------------------------------------------------------------- Hesap
@@ -386,9 +442,19 @@ function viewHesap() {
     Komisyon ve teminat için biraz pay bırak. Min. emir: ${Object.values(S.rules).some(r => r.live) ? "Binance'ten canlı" : "kayıtlı değer"}.</div></div>`;
 
   const items = [];
-  for (const s of SYMBOLS) {
+  for (const s of ALL) {
+    if (!ps[s]) continue;
     if (ps[s].pending) items.push({ s, side: ps[s].pending.side, stop: ps[s].pending.stop, kind: "Yeni sinyal" });
     else if (ps[s].open) items.push({ s, side: ps[s].open.side, stop: ps[s].open.stop, kind: "Geç giriş · güncel stoba göre" });
+  }
+  const metalNeed = METALS.filter(s => ps[s]).map(s => ({ s, ...need(s) }));
+  if (metalNeed.length) {
+    h += `<h2>Altın & gümüş için gereken</h2><div class="card"><table><thead><tr><th></th><th>Min. emir $</th><th>Tipik stop</th><th>Gereken</th><th></th></tr></thead><tbody>`;
+    for (const r of metalNeed) {
+      const ok = S.balance >= r.balTyp;
+      h += `<tr><td>${coin(r.s)}</td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td><td class="st ${ok ? "pos" : "negc"}">${ok ? ICON.ok + " yeter" : ICON.no + " az"}</td></tr>`;
+    }
+    h += `</tbody></table><div class="small muted note">Binance XAUUSDT / XAGUSDT vadelide en küçük emir 5 USDT ve 0,001 ons. Metallerde sadece long açılır. Stop mesafesi kriptodan dar olduğu için pozisyon değeri bakiyeye göre daha büyük çıkar, kaldıraç ve tasfiye fiyatına dikkat.</div></div>`;
   }
   h += `<h2>Şimdi girersen · emir büyüklüğü</h2>`;
   if (!items.length) h += `<div class="card muted">Hesaplanacak açık işlem veya sinyal yok.</div>`;
@@ -469,6 +535,13 @@ function viewPerformans() {
   }
   h += `</tbody></table></div>`;
 
+  h += `<h2>Altın & Gümüş · 2000–2026 · yalnızca long</h2><div class="card"><table><thead><tr><th></th><th>İşlem</th><th>Ort.</th><th>PF</th><th>Rastgele</th><th>Kanıt</th></tr></thead><tbody>`;
+  for (const s of METALS) {
+    const r = METAL_INFO[s].res;
+    h += `<tr class="tap" data-sym="${s}"><td>${coin(s)}</td><td>${r.trades}</td><td class="pos">${fR(r.avgR)}</td><td>${r.pf.toFixed(2)}</td><td>${fR(r.randomR)}</td><td class="st ${METAL_INFO[s].evidence === "strong" ? "pos" : "negc"}">${METAL_INFO[s].evidence === "strong" ? "güçlü" : "zayıf"}</td></tr>`;
+  }
+  h += `</tbody></table><div class="small muted note">26 yıllık günlük vadeli verisi. "Rastgele": aynı stop ve çıkışla rastgele günlerde long girişin ortalaması. Altın rastgeleyi açıkça geçiyor, gümüş geçmiyor. Metallerde short testte zarar ettiği için kapalı.</div></div>`;
+
   const closed = R.trades.filter(t => t.reason !== "open").sort((a, b) => b.exitTime - a.exitTime).slice(0, 12);
   h += `<h2>Son kapanan işlemler</h2><div class="card"><table><thead><tr><th>Coin</th><th>Yön</th><th>Çıkış</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
   for (const t of closed)
@@ -493,6 +566,11 @@ function viewBilgi() {
       <li><b>Çıkış:</b> sabit hedef yok. Stop her gün en iyi kapanışın 3 × ATR gerisine çekilir, geri gitmez. Trend sürdükçe kâr büyür.</li>
       <li><b>Risk:</b> her işlemde bakiyenin %0,5'i. Pozisyon boyu stop mesafesine göre ayarlanır.</li>
     </ol></div>
+    <h2>Altın & gümüş kuralları</h2><div class="card small">
+      <p>Aynı kırılım sistemi, iki farkla: BTC filtresi yerine metalin kendi EMA100'ü kullanılır ve <b>yalnızca long</b> açılır.
+      2000–2026 testinde metallerde short zarar ettirdi. Dolar endeksi (DXY) filtresi de denendi; altında katkısı olmadığı için eklenmedi.</p>
+      <p><b>Altın:</b> güçlü kanıt (rastgele girişten açıkça iyi). <b>Gümüş:</b> zayıf kanıt; kârlı ama rastgele girişten belirgin şekilde ayrışmıyor.</p>
+      <p>Veri: Binance XAUUSDT / XAGUSDT vadeli, hafta içi günlük kapanışlar.</p></div>
     <h2>Terimler</h2><div class="card small">
       <p><b>R:</b> işleme girerken riske edilen tutar. +3R, riskin 3 katı kâr demektir.</p>
       <p><b>Stopta kilitli:</b> fiyat şimdi stopa dönse bile kalacak kâr.</p>
@@ -508,7 +586,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v2</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v3</div>`;
 }
 
 // ---------------------------------------------------------------- render
