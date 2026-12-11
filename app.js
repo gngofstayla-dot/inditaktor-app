@@ -1,29 +1,43 @@
-import { SYMBOLS, CFG, runAll, livePrices, stats, DAY } from "./engine.js";
+import { SYMBOLS, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js";
 
 const $ = s => document.querySelector(s);
 const view = $("#view");
+const LS = "inditaktor:";
 const S = {
   tab: "islemler",
+  detail: null,                 // symbol shown in the detail sheet
   res: null,
+  rules: null,
   prices: {},
   priceTime: null,
   error: null,
-  balance: +localStorage.getItem("inditaktor:balance") || 1000,
-  risk: +localStorage.getItem("inditaktor:risk") || 0.5,
+  balance: +localStorage.getItem(LS + "balance") || 1000,
+  risk: +localStorage.getItem(LS + "risk") || 0.5,
+  lev: +localStorage.getItem(LS + "lev") || 2,
 };
+const MMR = 0.005;              // approx. maintenance margin rate for the liquidation estimate
 
 // ---------------------------------------------------------------- format
 const fmt = x => x == null || Number.isNaN(x) ? "–"
   : x >= 100 ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   : x >= 1 ? x.toFixed(4) : x.toFixed(6);
-const fR = (x, d = 2) => (x >= 0 ? "+" : "") + x.toFixed(d) + "R";
-const fPct = (x, d = 1) => (x >= 0 ? "+" : "") + x.toFixed(d) + "%";
+const fR = (x, d = 2) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "R";
+const fPct = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "%";
 const fDate = t => { const d = new Date(t); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`; };
-const fUsd = x => x.toLocaleString("en-US", { maximumFractionDigits: x >= 100 ? 0 : 2 }) + " USDT";
+const fUsd = (x, sign = false) => (sign ? (x >= 0 ? "+" : "−") : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) >= 100 ? 0 : 2 }) + " USDT";
 const coin = s => s.replace("USDT", "");
 const cls = x => x >= 0 ? "pos" : "negc";
 const sideBadge = side => side === 1 ? `<span class="badge long">LONG</span>` : `<span class="badge short">SHORT</span>`;
 const price = s => S.prices[s] ?? S.res?.perSymbol[s].lastClose;
+const riskUsd = () => S.balance * S.risk / 100;
+const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+const floorStep = (q, step) => Math.floor(q / step + 1e-9) * step;
+const ICON = {
+  back: `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  chev: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  ok: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  no: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+};
 
 // ---------------------------------------------------------------- data
 async function refreshAll(force = false) {
@@ -31,7 +45,11 @@ async function refreshAll(force = false) {
   btn.classList.add("spin");
   S.error = null;
   try {
-    S.res = await runAll({ force, onProgress: (d, n) => setStatus(`Veri ${d}/${n}`) });
+    const [res, rules] = await Promise.all([
+      runAll({ force, onProgress: (d, n) => setStatus(`Veri ${d}/${n}`) }),
+      futuresRules(SYMBOLS),
+    ]);
+    S.res = res; S.rules = rules;
     await refreshPrices();
   } catch (e) {
     S.error = String(e.message || e);
@@ -56,172 +74,60 @@ function updateStatus() {
   setStatus(`Fiyat ${p} · Son kapanış ${fDate(S.res.asOf + DAY).slice(0, 5)}`);
 }
 
-// ---------------------------------------------------------------- views
-function viewIslemler() {
-  const R = S.res, ps = R.perSymbol;
-  const regime = R.btcBias > 0
-    ? ["var(--long)", "BTC günlük EMA100'ün <b>üstünde</b>. Sistem yalnızca <b>LONG</b> sinyali üretebilir."]
-    : R.btcBias < 0
-      ? ["var(--short)", "BTC günlük EMA100'ün <b>altında</b>. Sistem yalnızca <b>SHORT</b> sinyali üretebilir."]
-      : ["var(--ink-2)", "BTC filtresi nötr."];
-  let h = `<div class="card banner"><span class="dot" style="background:${regime[0]}"></span><div>${regime[1]}
-    <div class="small muted">Sinyaller günlük kapanışta (03:00 TR) oluşur. Fiyatlar canlıdır.</div></div></div>`;
-
-  const pend = SYMBOLS.filter(s => ps[s].pending);
-  if (pend.length) {
-    h += `<h2>Yeni sinyal · bugün açılış</h2>`;
-    for (const s of pend) {
-      const g = ps[s].pending, px = price(s), stopPct = Math.abs(px - g.stop) / px * 100;
-      h += `<div class="card pos-card"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(g.side)}<span class="badge new">YENİ</span></div>
-        <div class="kv"><div><span>Giriş ≈</span><b>${fmt(px)}</b></div><div><span>İlk stop</span><b>${fmt(g.stop)}</b></div><div><span>Stop mesafesi</span><b>${stopPct.toFixed(2)}%</b></div></div></div>`;
-    }
-  }
-
-  const open = SYMBOLS.map(s => ps[s].open).filter(Boolean)
-    .map(t => ({ t, px: price(t.symbol) }))
-    .map(o => ({ ...o, openR: (o.px - o.t.entry) * o.t.side / o.t.risk, lockR: (o.t.stop - o.t.entry) * o.t.side / o.t.risk,
-                 room: (o.px - o.t.stop) * o.t.side / o.px * 100 }))
-    .sort((a, b) => b.lockR - a.lockR);
-  h += `<h2>Açık işlemler · ${open.length}</h2>`;
-  if (!open.length) h += `<div class="card muted">Sistem şu an hiçbir coinde pozisyonda değil.</div>`;
-  for (const o of open) {
-    const hit = o.room <= 0;
-    h += `<div class="card pos-card"><div class="row1"><span class="sym">${coin(o.t.symbol)}</span>${sideBadge(o.t.side)}
-      ${hit ? `<span class="badge warn">⚠ STOP GEÇİLDİ</span>` : ""}<span class="since">Açılış ${fDate(o.t.entryTime)}</span></div>
-      <div class="kv">
-        <div><span>Giriş</span><b>${fmt(o.t.entry)}</b></div>
-        <div><span>Anlık fiyat</span><b>${fmt(o.px)}</b></div>
-        <div><span>Güncel stop</span><b>${fmt(o.t.stop)}</b></div>
-        <div><span>Açık kâr</span><b class="${cls(o.openR)}">${fR(o.openR)}</b></div>
-        <div><span>Stopta kilitli</span><b class="${cls(o.lockR)}">${fR(o.lockR)}</b></div>
-        <div><span>Stopa uzaklık</span><b class="${hit ? "negc" : ""}">${Math.abs(o.room).toFixed(2)}%</b></div>
-      </div></div>`;
-  }
-
-  const flat = SYMBOLS.filter(s => !ps[s].open && !ps[s].pending);
-  if (flat.length) {
-    h += `<h2>Pozisyon yok · tetik seviyeleri</h2><div class="card">`;
-    for (const s of flat) {
-      const g = ps[s].trig, px = price(s);
-      let txt;
-      if (g.bias > 0 && g.btc > 0) txt = `LONG tetik: günlük kapanış &gt; <b>${fmt(g.hi)}</b> (${fPct((g.hi / px - 1) * 100)})`;
-      else if (g.bias < 0 && g.btc < 0) txt = `SHORT tetik: günlük kapanış &lt; <b>${fmt(g.lo)}</b> (${fPct((g.lo / px - 1) * 100)})`;
-      else txt = `Filtre kapalı: coin ve BTC trendi aynı yönde değil`;
-      h += `<div class="flat"><span class="sym">${coin(s)}</span><span class="num">${fmt(px)}</span><span class="trg">${txt}</span></div>`;
-    }
-    h += `</div>`;
-  }
-  return h;
+// position metrics for an open trade at the live price
+function metrics(t) {
+  const px = price(t.symbol);
+  return {
+    px,
+    openR: (px - t.entry) * t.side / t.risk,
+    lockR: (t.stop - t.entry) * t.side / t.risk,
+    room: (px - t.stop) * t.side / px * 100,
+    days: Math.round((Date.now() - t.entryTime) / DAY),
+  };
 }
 
-function viewHesap() {
-  const ps = S.res.perSymbol;
-  const items = [];
-  for (const s of SYMBOLS) {
-    if (ps[s].pending) items.push({ s, side: ps[s].pending.side, stop: ps[s].pending.stop, kind: "Yeni sinyal" });
-    else if (ps[s].open) items.push({ s, side: ps[s].open.side, stop: ps[s].open.stop, kind: "Şimdi girersen (güncel stoba göre)" });
-  }
-  let h = `<h2>Pozisyon hesaplayıcı</h2><div class="card">
-    <label class="field"><span>Bakiye (USDT)</span><input type="number" id="bal" inputmode="decimal" min="0" step="any" value="${S.balance}"></label>
-    <label class="field"><span>İşlem başı risk (% bakiye) · test edilen değer %0,5</span><input type="number" id="risk" inputmode="decimal" min="0.05" max="5" step="0.05" value="${S.risk}"></label>
-    <div class="small muted">Risk = stop olursan kaybedeceğin tutar: <b>${fUsd(S.balance * S.risk / 100)}</b>. Pozisyon büyüklüğü stop mesafesine göre ayarlanır.</div></div>`;
-  h += `<h2>Sinyaller için büyüklük</h2><div class="card">`;
-  if (!items.length) h += `<div class="muted">Hesaplanacak açık işlem veya sinyal yok.</div>`;
-  let totalRisk = 0;
-  for (const it of items) {
-    const px = price(it.s), dist = (px - it.stop) * it.side;
-    if (dist <= 0) {
-      h += `<div class="calc-row"><div class="top-line"><b>${coin(it.s)}</b>${sideBadge(it.side)}</div><div class="small negc">Fiyat stop seviyesini geçmiş, giriş yok.</div></div>`;
-      continue;
-    }
-    const stopPct = dist / px * 100;
-    const notional = S.balance * S.risk / 100 / (stopPct / 100);
-    totalRisk += S.risk;
-    h += `<div class="calc-row"><div class="top-line"><b>${coin(it.s)}</b>${sideBadge(it.side)}<span class="small muted">${it.kind}</span></div>
-      <div class="kv"><div><span>Pozisyon (notional)</span><b>${fUsd(notional)}</b></div>
-      <div><span>Miktar</span><b>${(notional / px).toPrecision(4)} ${coin(it.s)}</b></div>
-      <div><span>Stop mesafesi</span><b>${stopPct.toFixed(2)}%</b></div>
-      <div><span>Stop</span><b>${fmt(it.stop)}</b></div>
-      <div><span>Gereken kaldıraç</span><b>${Math.max(1, notional / S.balance).toFixed(1)}x</b></div>
-      <div><span>Risk</span><b>${fUsd(S.balance * S.risk / 100)}</b></div></div></div>`;
-  }
-  h += `</div>`;
-  if (items.length) h += `<div class="small muted" style="padding:0 4px">Hepsine girersen toplam risk: bakiyenin %${totalRisk.toFixed(1)}'i. Coinler birlikte hareket ettiği için toplam riski %5'in altında tutmak test edilen ayardır.</div>`;
-  return h;
+// minimum balance so that a position sized at S.risk reaches the exchange's minimum order
+function need(sym) {
+  const r = S.rules[sym], px = price(sym);
+  const minOrder = Math.max(r.minN, r.step * px);
+  const stops = S.res.perSymbol[sym].trades.map(t => t.risk / t.entry * 100);
+  const typ = median(stops), worst = Math.max(...stops);
+  return { minOrder, typ, worst, balTyp: minOrder * typ / S.risk, balWorst: minOrder * worst / S.risk };
 }
 
-function viewPerformans() {
-  const R = S.res;
-  const st = stats(R.trades, S.risk);
-  const start = CFG.start, end = Date.now();
-  const cut = start + (end - start) * (1 - CFG.oosFraction);
-  const oos = stats(R.trades.filter(t => t.entryTime >= cut), S.risk);
-  let h = `<h2>Geçmiş test · 2022'den bugüne · 10 coin</h2>
-    <div class="tiles">
-      <div class="tile"><span>İşlem</span><b>${st.trades}</b></div>
-      <div class="tile"><span>Kazanma oranı</span><b>${st.winRate.toFixed(0)}%</b></div>
-      <div class="tile"><span>Ort. işlem</span><b class="${cls(st.avgR)}">${fR(st.avgR)}</b></div>
-      <div class="tile"><span>Profit factor</span><b>${st.pf.toFixed(2)}</b></div>
-      <div class="tile"><span>Toplam</span><b class="${cls(st.totalR)}">${fR(st.totalR, 0)}</b></div>
-      <div class="tile"><span>Maks. düşüş (%${S.risk} risk)</span><b class="negc">${st.maxDD.toFixed(0)}%</b></div>
-    </div>
-    <div class="small muted" style="margin:8px 4px 0">Komisyon %0,05 ve kayma %0,02 her iki yönde dahil. Son %30 dönem (test dışı): ort. ${oos.trades ? fR(oos.avgR) : "–"}, ${oos.trades} işlem. Geçmiş sonuç gelecek garantisi değildir.</div>
-    <h2>Kümülatif sonuç (R)</h2><div class="card"><div class="chart-wrap" id="eq"></div></div>`;
-
-  // per coin
-  const by = {};
-  for (const t of R.trades) (by[t.symbol] ||= []).push(t.R);
-  const rows = SYMBOLS.map(s => ({ s, n: (by[s] || []).length, tot: (by[s] || []).reduce((a, b) => a + b, 0) }));
-  const maxAbs = Math.max(...rows.map(r => Math.abs(r.tot)), 1);
-  h += `<h2>Coin bazında</h2><div class="card"><table><thead><tr><th>Coin</th><th>İşlem</th><th>Toplam</th><th>Ort.</th><th class="bar"></th></tr></thead><tbody>`;
-  for (const r of rows.sort((a, b) => b.tot - a.tot)) {
-    const w = Math.abs(r.tot) / maxAbs * 50;
-    h += `<tr><td>${coin(r.s)}</td><td>${r.n}</td><td class="${cls(r.tot)}">${fR(r.tot, 1)}</td><td>${fR(r.tot / Math.max(r.n, 1))}</td>
-      <td class="bar"><div class="hbar"><span class="mid"></span><i style="${r.tot >= 0 ? `left:50%;width:${w}%;background:var(--series)` : `right:50%;width:${w}%;background:var(--neg)`}"></i></div></td></tr>`;
-  }
-  h += `</tbody></table></div>`;
-
-  // per year
-  const yr = {};
-  for (const t of R.trades) { const y = new Date(t.entryTime).getUTCFullYear(); (yr[y] ||= []).push(t.R); }
-  h += `<h2>Yıl bazında</h2><div class="card"><table><thead><tr><th>Yıl</th><th>İşlem</th><th>Kazanma</th><th>Toplam</th><th>Ort.</th></tr></thead><tbody>`;
-  for (const y of Object.keys(yr).sort()) {
-    const a = yr[y], tot = a.reduce((x, z) => x + z, 0);
-    h += `<tr><td>${y}</td><td>${a.length}</td><td>${(a.filter(x => x > 0).length / a.length * 100).toFixed(0)}%</td><td class="${cls(tot)}">${fR(tot, 1)}</td><td>${fR(tot / a.length)}</td></tr>`;
-  }
-  h += `</tbody></table></div>`;
-
-  // last closed trades
-  const closed = R.trades.filter(t => t.reason !== "open").sort((a, b) => b.exitTime - a.exitTime).slice(0, 12);
-  h += `<h2>Son kapanan işlemler</h2><div class="card"><table><thead><tr><th>Coin</th><th>Yön</th><th>Giriş</th><th>Çıkış</th><th>Sonuç</th></tr></thead><tbody>`;
-  for (const t of closed)
-    h += `<tr><td>${coin(t.symbol)}</td><td>${t.side === 1 ? "L" : "S"}</td><td>${fDate(t.entryTime)}</td><td>${fDate(t.exitTime)}</td><td class="${cls(t.R)}">${fR(t.R)}</td></tr>`;
-  h += `</tbody></table></div>`;
-  return { html: h, after: () => drawEquity($("#eq"), st.curve) };
+// order sizing for entering now with a given stop
+function size(sym, side, stop) {
+  const px = price(sym), r = S.rules[sym];
+  const dist = (px - stop) * side;
+  if (dist <= 0) return null;
+  const stopPct = dist / px * 100;
+  const qty = floorStep(riskUsd() / dist, r.step);
+  const notional = qty * px;
+  const minOrder = Math.max(r.minN, r.step * px);
+  const liq = side === -1 ? px * (1 + 1 / S.lev - MMR) : px * (1 - 1 / S.lev + MMR);
+  const liqBeforeStop = side === -1 ? liq <= stop : liq >= stop;
+  return { px, stopPct, qty, notional, margin: notional / S.lev, realRisk: qty * dist, ok: notional >= minOrder && qty > 0,
+           minOrder, liq, liqBeforeStop, decimals: Math.max(0, -Math.floor(Math.log10(r.step))) };
 }
 
-function viewBilgi() {
-  return `<h2>Sistem nasıl çalışır?</h2><div class="card">
-    <ul class="rules">
-      <li><b>Long:</b> Günlük kapanış son 20 günün en yükseğinin üstünde. Coin ve BTC kendi günlük EMA100'lerinin üstünde.</li>
-      <li><b>Short:</b> Bunun tersi: kapanış 20 günün en düşüğünün altında, coin ve BTC EMA100 altında.</li>
-      <li><b>İlk stop:</b> 2 × ATR(14). <b>Çıkış:</b> sabit hedef yok; stop, en iyi kapanışın 3 × ATR gerisinden fiyatı izler.</li>
-      <li><b>Risk:</b> İşlem başına bakiyenin %0,5'i.</li>
-    </ul></div>
-    <h2>Neden bu strateji?</h2><div class="card small">
-    Akademik araştırmalarda kriptoda en sağlam bulunan avantaj trend takibidir (time-series momentum).
-    Kendi testimizde OB/FVG, MTF pullback ve likidite sweep kurulumları rastgele girişten iyi çıkmadı; komisyonla zarar etti.
-    Bu sistem denenen 36 parametre setinin 36'sında komisyon sonrası kârlı çıktı.</div>
-    <h2>Bildirimler</h2><div class="card small">
-    Telefon bildirimleri GitHub'da her 4 saatte bir çalışan tarayıcıdan <b>ntfy</b> uygulamasına gelir.
-    Bu uygulama aynı kuralları Binance spot verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</div>
-    <h2>Önemli</h2><div class="card small">
-    Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
-    Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v1</div>`;
+// ---------------------------------------------------------------- small charts
+function sparkline(p, t, width = 300, height = 44) {
+  const from = Math.max(0, p.n - 60);
+  const xs = p.c.slice(from);
+  const stopAt = k => (t && k >= t.j && k - t.j < t.path.length) ? t.path[k - t.j] : null;
+  const st = xs.map((_, i) => stopAt(from + i));
+  const all = [...xs, ...st.filter(v => v != null), ...(t ? [t.stop] : [])];
+  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.08 || 1;
+  const X = i => i / (xs.length - 1) * width, Y = v => height - 2 - (v - lo + pad) / (hi - lo + 2 * pad) * (height - 4);
+  const d = xs.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+  let sd = "", started = false;
+  st.forEach((v, i) => { if (v == null) { started = false; return; } sd += `${started ? "H" + X(i).toFixed(1) + "V" : "M" + X(i).toFixed(1) + ","}${Y(v).toFixed(1)}`; started = true; });
+  if (started) sd += `H${width}`;
+  return `<svg class="spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+    ${sd ? `<path d="${sd}" fill="none" stroke="var(--short)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : ""}
+    <path d="${d}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
-// ---------------------------------------------------------------- equity chart
 function niceTicks(min, max, count = 4) {
   const span = max - min || 1, step0 = span / count;
   const mag = 10 ** Math.floor(Math.log10(step0));
@@ -231,52 +137,378 @@ function niceTicks(min, max, count = 4) {
   return out;
 }
 
-function drawEquity(el, curve) {
-  if (!el || !curve?.length) return;
-  const W = Math.max(300, el.clientWidth), H = 210, m = { l: 40, r: 10, t: 10, b: 24 };
-  const pts = [{ time: CFG.start, cumR: 0 }, ...curve];
-  const x0 = pts[0].time, x1 = pts[pts.length - 1].time;
-  const yMin = Math.min(0, ...pts.map(p => p.cumR)), yMax = Math.max(...pts.map(p => p.cumR));
-  const ticks = niceTicks(yMin, yMax);
-  const lo = Math.min(yMin, ticks[0]), hi = Math.max(yMax, ticks[ticks.length - 1]);
-  const X = t => m.l + (t - x0) / (x1 - x0) * (W - m.l - m.r);
-  const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kümülatif sonuç, R cinsinden">`;
+// Generic time chart: one y axis, crosshair + tooltip. series: {name, values, color, width, dash}
+function timeChart(el, { times, series, hlines = [], H = 220, yFmt = v => v, tipRows }) {
+  if (!el) return;
+  const W = Math.max(300, el.clientWidth), m = { l: 52, r: 10, t: 10, b: 24 };
+  const vals = series.flatMap(s => s.values.filter(v => v != null && !Number.isNaN(v))).concat(hlines.map(h => h.v));
+  const vMin = Math.min(...vals), vMax = Math.max(...vals);
+  const ticks = niceTicks(vMin, vMax);
+  const lo = Math.min(vMin, ticks[0]), hi = Math.max(vMax, ticks[ticks.length - 1]);
+  const x0 = times[0], x1 = times[times.length - 1];
+  const X = t => m.l + (t - x0) / (x1 - x0 || 1) * (W - m.l - m.r);
+  const Y = v => m.t + (hi - v) / (hi - lo || 1) * (H - m.t - m.b);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
   for (const v of ticks) {
     svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v === 0 ? "axis" : "grid"})" stroke-width="1"/>`;
-    svg += `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2)" class="num">${v}R</text>`;
+    svg += `<text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${yFmt(v)}</text>`;
   }
-  for (let y = new Date(x0).getUTCFullYear() + 1; Date.UTC(y, 0, 1) < x1; y++) {
-    const xx = X(Date.UTC(y, 0, 1));
-    svg += `<text x="${xx}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--ink-2)">${y}</text>`;
+  const span = x1 - x0;
+  if (span > 500 * DAY) {
+    for (let y = new Date(x0).getUTCFullYear() + 1; Date.UTC(y, 0, 1) < x1; y++)
+      svg += `<text x="${X(Date.UTC(y, 0, 1))}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--ink-2)">${y}</text>`;
+  } else {
+    const ay = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+    const d = new Date(x0); const y = d.getUTCFullYear();
+    const stepM = span > 200 * DAY ? 2 : 1;
+    for (let mo = d.getUTCMonth() + 1; Date.UTC(y, mo, 1) < x1; mo += stepM) {
+      const t = Date.UTC(y, mo, 1);
+      svg += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--ink-2)">${ay[new Date(t).getUTCMonth()]}</text>`;
+    }
   }
-  const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.time).toFixed(1)},${Y(p.cumR).toFixed(1)}`).join("");
-  svg += `<path d="${d}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" stroke-width="1" visibility="hidden"/>`;
-  svg += `<circle id="xd" r="4.5" fill="var(--series)" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`;
-  svg += `<rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" id="hit"/></svg><div class="tip" id="tip"></div>`;
+  for (const h of hlines)
+    svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(h.v)}" y2="${Y(h.v)}" stroke="${h.color}" stroke-width="1" stroke-dasharray="2 3"/>`;
+  for (const s of series) {
+    let d = "", pen = false;
+    s.values.forEach((v, i) => {
+      if (v == null || Number.isNaN(v)) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${X(times[i]).toFixed(1)},${Y(v).toFixed(1)}`; pen = true;
+    });
+    svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  svg += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" stroke-width="1" visibility="hidden"/>`;
+  svg += `<circle class="xd" r="4.5" fill="${series[0].color}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`;
+  svg += `</svg><div class="tip"></div>`;
   el.innerHTML = svg;
-  const s = el.querySelector("svg"), xh = el.querySelector("#xh"), xd = el.querySelector("#xd"), tip = el.querySelector("#tip");
+  const sv = el.querySelector("svg"), xh = el.querySelector(".xh"), xd = el.querySelector(".xd"), tip = el.querySelector(".tip");
   const move = ev => {
-    const r = s.getBoundingClientRect();
-    const px = (ev.clientX - r.left) / r.width * W;
-    const t = x0 + (px - m.l) / (W - m.l - m.r) * (x1 - x0);
-    let lo_ = 1, hi_ = pts.length - 1;
-    while (lo_ < hi_) { const mid = (lo_ + hi_) >> 1; if (pts[mid].time < t) lo_ = mid + 1; else hi_ = mid; }
-    const p = pts[lo_];
-    const cx = X(p.time), cy = Y(p.cumR);
+    const r = sv.getBoundingClientRect();
+    const t = x0 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let i = 0, best = Infinity;
+    times.forEach((tt, k) => { const dd = Math.abs(tt - t); if (dd < best) { best = dd; i = k; } });
+    const v0 = series[0].values[i];
+    if (v0 == null) return;
+    const cx = X(times[i]), cy = Y(v0);
     xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.setAttribute("visibility", "visible");
     xd.setAttribute("cx", cx); xd.setAttribute("cy", cy); xd.setAttribute("visibility", "visible");
-    tip.innerHTML = `<b>${fDate(p.time)}</b> · toplam ${fR(p.cumR, 1)}<br>${coin(p.t.symbol)} ${p.t.side === 1 ? "LONG" : "SHORT"} ${fR(p.t.R)}`;
+    tip.innerHTML = tipRows(i);
     tip.style.display = "block";
     const left = cx / W * r.width;
     tip.style.left = Math.min(Math.max(0, left - tip.offsetWidth / 2), r.width - tip.offsetWidth) + "px";
     tip.style.top = Math.max(0, cy / H * r.height - tip.offsetHeight - 12) + "px";
   };
   const leave = () => { xh.setAttribute("visibility", "hidden"); xd.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
-  s.addEventListener("pointermove", move);
-  s.addEventListener("pointerdown", move);
-  s.addEventListener("pointerleave", leave);
+  sv.addEventListener("pointermove", move);
+  sv.addEventListener("pointerdown", move);
+  sv.addEventListener("pointerleave", leave);
+}
+
+const legend = items => `<div class="legend">${items.map(i =>
+  `<span><i style="border-top:2px ${i.dash ? "dashed" : "solid"} ${i.color}"></i>${i.name}</span>`).join("")}</div>`;
+
+// ---------------------------------------------------------------- İşlemler
+function viewIslemler() {
+  const R = S.res, ps = R.perSymbol;
+  const up = R.btcBias > 0, down = R.btcBias < 0;
+  let h = `<div class="card banner ${up ? "is-long" : down ? "is-short" : ""}">
+    <div class="regime">${up ? "▲" : down ? "▼" : "•"}</div>
+    <div><div class="regime-title">Piyasa yönü: <b>${up ? "YUKARI" : down ? "AŞAĞI" : "NÖTR"}</b></div>
+    <div class="small">BTC günlük EMA100'ün ${up ? "üstünde: sistem yalnızca <b>LONG</b> açar." : down ? "altında: sistem yalnızca <b>SHORT</b> açar." : "üzerinde değil."}</div>
+    <div class="small muted">Sinyal günlük kapanışta (03:00 TR) oluşur, fiyatlar canlıdır.</div></div></div>`;
+
+  const open = SYMBOLS.map(s => ps[s].open).filter(Boolean).map(t => ({ t, ...metrics(t) })).sort((a, b) => b.lockR - a.lockR);
+  if (open.length) {
+    const sumOpen = open.reduce((a, o) => a + o.openR, 0), sumLock = open.reduce((a, o) => a + o.lockR, 0);
+    h += `<div class="tiles">
+      <div class="tile"><span>Açık işlem</span><b>${open.length}</b></div>
+      <div class="tile"><span>Açık kâr</span><b class="${cls(sumOpen)}">${fR(sumOpen, 1)}</b><em>${fUsd(sumOpen * riskUsd(), true)}</em></div>
+      <div class="tile"><span>Stopta kilitli</span><b class="${cls(sumLock)}">${fR(sumLock, 1)}</b><em>${fUsd(sumLock * riskUsd(), true)}</em></div>
+    </div><div class="small muted note">USDT karşılıkları ${fUsd(S.balance)} bakiye ve %${S.risk} risk içindir (Hesap sekmesinden değiştirilir).</div>`;
+  }
+
+  const pend = SYMBOLS.filter(s => ps[s].pending);
+  if (pend.length) {
+    h += `<h2>Yeni sinyal · bugün açılış</h2>`;
+    for (const s of pend) {
+      const g = ps[s].pending, px = price(s), stopPct = Math.abs(px - g.stop) / px * 100;
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(g.side)}<span class="badge new">YENİ</span><span class="chev">${ICON.chev}</span></div>
+        <div class="kv"><div><span>Giriş ≈</span><b>${fmt(px)}</b></div><div><span>İlk stop</span><b>${fmt(g.stop)}</b></div><div><span>Stop mesafesi</span><b>${stopPct.toFixed(2)}%</b></div></div></button>`;
+    }
+  }
+
+  h += `<h2>Açık işlemler · ${open.length}</h2>`;
+  if (!open.length) h += `<div class="card muted">Sistem şu an hiçbir coinde pozisyonda değil.</div>`;
+  for (const o of open) {
+    const hit = o.room <= 0, p = ps[o.t.symbol].p;
+    h += `<button class="card pos-card tap" data-sym="${o.t.symbol}"><div class="row1"><span class="sym">${coin(o.t.symbol)}</span>${sideBadge(o.t.side)}
+      ${hit ? `<span class="badge warn">⚠ STOP GEÇİLDİ</span>` : ""}<span class="since">${o.days}. gün</span><span class="chev">${ICON.chev}</span></div>
+      ${sparkline(p, o.t)}
+      <div class="kv">
+        <div><span>Giriş</span><b>${fmt(o.t.entry)}</b></div>
+        <div><span>Anlık fiyat</span><b>${fmt(o.px)}</b></div>
+        <div><span>Güncel stop</span><b>${fmt(o.t.stop)}</b></div>
+        <div><span>Açık kâr</span><b class="${cls(o.openR)}">${fR(o.openR)}</b></div>
+        <div><span>Stopta kilitli</span><b class="${cls(o.lockR)}">${fR(o.lockR)}</b></div>
+        <div><span>Stopa uzaklık</span><b class="${hit ? "negc" : ""}">${Math.abs(o.room).toFixed(1)}%</b></div>
+      </div></button>`;
+  }
+  if (open.length) h += legend([{ name: "Fiyat, son 60 gün", color: "var(--series)" }, { name: "İzleyen stop", color: "var(--short)", dash: true }]);
+
+  const flat = SYMBOLS.filter(s => !ps[s].open && !ps[s].pending);
+  if (flat.length) {
+    h += `<h2>Pozisyon yok · tetik seviyeleri</h2><div class="card list">`;
+    for (const s of flat) {
+      const g = ps[s].trig, px = price(s);
+      let txt;
+      if (g.bias > 0 && g.btc > 0) txt = `LONG tetik: kapanış &gt; <b>${fmt(g.hi)}</b> (${fPct((g.hi / px - 1) * 100)})`;
+      else if (g.bias < 0 && g.btc < 0) txt = `SHORT tetik: kapanış &lt; <b>${fmt(g.lo)}</b> (${fPct((g.lo / px - 1) * 100)})`;
+      else txt = `Bekle: coin ve BTC trendi aynı yönde değil`;
+      h += `<button class="flat tap" data-sym="${s}"><span class="sym">${coin(s)}</span><span class="num">${fmt(px)}</span><span class="chev">${ICON.chev}</span><span class="trg">${txt}</span></button>`;
+    }
+    h += `</div>`;
+  }
+  return h;
+}
+
+// ---------------------------------------------------------------- coin detail
+function viewDetail(sym) {
+  const ps = S.res.perSymbol[sym], p = ps.p, px = price(sym);
+  const t = ps.open || null;
+  const closed = ps.trades.filter(x => x.reason !== "open");
+  const shown = t || closed[closed.length - 1];
+  let h = `<div class="detail-head"><button class="icon-btn back" id="back" aria-label="Geri">${ICON.back}</button>
+    <div><div class="sym big">${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`}</div>
+    <div class="small muted">Anlık ${fmt(px)} USDT</div></div></div>`;
+
+  h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div></div>`;
+
+  if (t) {
+    const m = metrics(t);
+    h += `<h2>İşlem detayı</h2><div class="card"><div class="kv">
+      <div><span>Açılış</span><b>${fDate(t.entryTime)}</b></div>
+      <div><span>Süre</span><b>${m.days} gün</b></div>
+      <div><span>Giriş fiyatı</span><b>${fmt(t.entry)}</b></div>
+      <div><span>İlk stop</span><b>${fmt(t.stop0)}</b></div>
+      <div><span>İlk risk</span><b>${(t.risk / t.entry * 100).toFixed(1)}%</b></div>
+      <div><span>En iyi kapanış</span><b>${fmt(t.best)}</b></div>
+      <div><span>Güncel stop</span><b>${fmt(t.stop)}</b></div>
+      <div><span>Stopa uzaklık</span><b class="${m.room <= 0 ? "negc" : ""}">${Math.abs(m.room).toFixed(1)}%</b></div>
+      <div><span>Fiyat hareketi</span><b class="${cls((m.px / t.entry - 1) * t.side)}">${fPct((m.px / t.entry - 1) * 100)}</b></div>
+      <div><span>Açık kâr</span><b class="${cls(m.openR)}">${fR(m.openR)}</b><em>${fUsd(m.openR * riskUsd(), true)}</em></div>
+      <div><span>Stopta kilitli</span><b class="${cls(m.lockR)}">${fR(m.lockR)}</b><em>${fUsd(m.lockR * riskUsd(), true)}</em></div>
+      <div><span>ATR(14)</span><b>${fmt(p.a[p.n - 1])}</b></div>
+    </div><div class="small muted note">Stop her günlük kapanışta en iyi kapanışın 3 × ATR ${t.side === -1 ? "üstüne" : "altına"} çekilir; asla geri gitmez. Fiyat stopa değerse işlem kapanır.</div></div>`;
+  } else {
+    const g = ps.trig;
+    h += `<h2>Tetik seviyeleri (bir sonraki kapanış)</h2><div class="card"><div class="kv">
+      <div><span>20 gün en yüksek</span><b>${fmt(g.hi)}</b><em>${fPct((g.hi / px - 1) * 100)}</em></div>
+      <div><span>20 gün en düşük</span><b>${fmt(g.lo)}</b><em>${fPct((g.lo / px - 1) * 100)}</em></div>
+      <div><span>EMA100</span><b>${fmt(p.e[p.n - 1])}</b></div>
+      <div><span>Coin trendi</span><b>${g.bias > 0 ? "Yukarı" : g.bias < 0 ? "Aşağı" : "–"}</b></div>
+      <div><span>BTC trendi</span><b>${g.btc > 0 ? "Yukarı" : g.btc < 0 ? "Aşağı" : "–"}</b></div>
+      <div><span>Olası ilk stop</span><b>${(CFG.stopAtr * g.atr / px * 100).toFixed(1)}%</b></div>
+    </div></div>`;
+  }
+
+  const st = stats(ps.trades, S.risk);
+  const sh = ps.trades.filter(x => x.side === -1), lg = ps.trades.filter(x => x.side === 1);
+  const tot = a => a.reduce((x, y) => x + y.R, 0);
+  h += `<h2>${coin(sym)} geçmiş test · 2022'den beri</h2><div class="card"><div class="kv">
+    <div><span>İşlem</span><b>${st.trades}</b></div>
+    <div><span>Kazanma</span><b>${st.trades ? st.winRate.toFixed(0) + "%" : "–"}</b></div>
+    <div><span>Toplam</span><b class="${cls(st.totalR || 0)}">${st.trades ? fR(st.totalR, 1) : "–"}</b></div>
+    <div><span>Short</span><b>${sh.length} · <span class="${cls(tot(sh))}">${fR(tot(sh), 1)}</span></b></div>
+    <div><span>Long</span><b>${lg.length} · <span class="${cls(tot(lg))}">${fR(tot(lg), 1)}</span></b></div>
+    <div><span>Ort. süre</span><b>${st.trades ? Math.round(ps.trades.reduce((a, x) => a + x.bars, 0) / st.trades) + " gün" : "–"}</b></div>
+  </div></div>`;
+  const last = [...ps.trades].reverse().slice(0, 8);
+  if (last.length) {
+    h += `<div class="card"><table><thead><tr><th>Yön</th><th>Giriş</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
+    for (const x of last)
+      h += `<tr><td>${x.side === 1 ? "Long" : "Short"}</td><td>${fDate(x.entryTime)}</td><td>${x.bars}</td><td class="${x.reason === "open" ? "" : cls(x.R)}">${x.reason === "open" ? "açık" : fR(x.R)}</td></tr>`;
+    h += `</tbody></table></div>`;
+  }
+
+  return { html: h, after: () => {
+    const from = Math.max(0, Math.min(p.n - 120, shown ? shown.j - 25 : p.n - 120));
+    const times = p.t.slice(from), close = p.c.slice(from);
+    const series = [{ name: "Kapanış", values: close, color: "var(--series)" }];
+    const leg = [{ name: "Kapanış", color: "var(--series)" }];
+    const hl = [];
+    if (t) {
+      series.push({ name: "Stop", values: times.map((_, i) => { const k = from + i - t.j; return k >= 0 && k < t.path.length ? t.path[k] : null; }), color: "var(--short)", width: 1.5, dash: "5 3" });
+      hl.push({ v: t.entry, color: "var(--ink-2)" });
+      leg.push({ name: "İzleyen stop", color: "var(--short)", dash: true }, { name: "Giriş fiyatı", color: "var(--ink-2)", dash: true });
+    } else {
+      series.push({ name: "20g yüksek", values: p.hh.slice(from), color: "var(--long)", width: 1.2, dash: "2 3" },
+                  { name: "20g düşük", values: p.ll.slice(from), color: "var(--short)", width: 1.2, dash: "2 3" });
+      leg.push({ name: "20 gün yüksek", color: "var(--long)", dash: true }, { name: "20 gün düşük", color: "var(--short)", dash: true });
+    }
+    series.push({ name: "EMA100", values: p.e.slice(from), color: "var(--axis)", width: 1.5 });
+    leg.push({ name: "EMA100", color: "var(--axis)" });
+    $("#dlegend").innerHTML = legend(leg);
+    timeChart($("#dchart"), { times, series, hlines: hl, H: 240, yFmt: v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : +v.toPrecision(3),
+      tipRows: i => `<b>${fDate(times[i])}</b><br>` + series.filter(s => s.values[i] != null && !Number.isNaN(s.values[i])).map(s => `${s.name}: ${fmt(s.values[i])}`).join("<br>") });
+  } };
+}
+
+// ---------------------------------------------------------------- Hesap
+function viewHesap() {
+  const ps = S.res.perSymbol;
+  let h = `<h2>Hesap ayarları</h2><div class="card">
+    <label class="field"><span>Bakiye (USDT)</span><input type="number" id="balance" inputmode="decimal" min="0" step="any" value="${S.balance}"></label>
+    <div class="two">
+      <label class="field"><span>İşlem başı risk (%)</span><input type="number" id="risk" inputmode="decimal" min="0.05" max="5" step="0.05" value="${S.risk}"></label>
+      <label class="field"><span>Kaldıraç (x)</span><input type="number" id="lev" inputmode="decimal" min="1" max="20" step="1" value="${S.lev}"></label>
+    </div>
+    <div class="small muted">Risk = stop olursa kaybedeceğin tutar: <b>${fUsd(riskUsd())}</b>. Test edilen değer %0,5. Kaldıraç kaybı büyütmez, sadece bağlanan teminatı azaltır.</div></div>`;
+
+  const rows = SYMBOLS.map(s => ({ s, ...need(s) }));
+  const allTyp = Math.max(...rows.map(r => r.balTyp)), allWorst = Math.max(...rows.map(r => r.balWorst));
+  const okCount = rows.filter(r => S.balance >= r.balTyp).length;
+  const btc = rows.find(r => r.s === "BTCUSDT");
+  h += `<h2>Short için ne kadar gerekli?</h2><div class="card">
+    <div class="small">Short açmak için <b>Binance Vadeli (USDT-M)</b> hesabı gerekir; spot hesapta short yapılamaz. Borsa her emir için en az bir tutar ister. Sistemin pozisyon boyu <b>bakiye × risk ÷ stop mesafesi</b> olduğu için bu alt sınıra ulaşacak kadar bakiye gerekir.</div>
+    <div class="tiles in-card">
+      <div class="tile"><span>Tipik sinyal için</span><b>${fUsd(Math.ceil(allTyp / 50) * 50)}</b><em>10 coinin hepsi</em></div>
+      <div class="tile"><span>Her sinyale yeter</span><b>${fUsd(Math.ceil(allWorst / 50) * 50)}</b><em>geniş stoplar dahil</em></div>
+      <div class="tile"><span>Senin bakiyen</span><b class="${okCount === 10 ? "pos" : ""}">${okCount}/10</b><em>coine emir verebilir</em></div>
+    </div>
+    <table><thead><tr><th>Coin</th><th>Min. emir $</th><th>Tipik stop</th><th>Gereken</th><th></th></tr></thead><tbody>`;
+  for (const r of rows.sort((a, b) => b.balTyp - a.balTyp)) {
+    const ok = S.balance >= r.balTyp;
+    h += `<tr><td>${coin(r.s)}</td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td>
+      <td class="st ${ok ? "pos" : "negc"}">${ok ? ICON.ok + " yeter" : ICON.no + " az"}</td></tr>`;
+  }
+  h += `</tbody></table>
+    <div class="small muted note">Hesap: gereken = min. emir × stop % ÷ risk %. Örnek BTC: ${+btc.minOrder.toFixed(2)} × ${btc.typ.toFixed(1)} ÷ ${S.risk} ≈ ${fUsd(Math.ceil(btc.balTyp))}.
+    Bakiye yetmezse o coin atlanır; emri büyütmek riski %${S.risk}'in üstüne çıkarır.
+    Komisyon ve teminat için biraz pay bırak. Min. emir: ${Object.values(S.rules).some(r => r.live) ? "Binance'ten canlı" : "kayıtlı değer"}.</div></div>`;
+
+  const items = [];
+  for (const s of SYMBOLS) {
+    if (ps[s].pending) items.push({ s, side: ps[s].pending.side, stop: ps[s].pending.stop, kind: "Yeni sinyal" });
+    else if (ps[s].open) items.push({ s, side: ps[s].open.side, stop: ps[s].open.stop, kind: "Geç giriş · güncel stoba göre" });
+  }
+  h += `<h2>Şimdi girersen · emir büyüklüğü</h2>`;
+  if (!items.length) h += `<div class="card muted">Hesaplanacak açık işlem veya sinyal yok.</div>`;
+  let totN = 0, totM = 0, totRisk = 0;
+  for (const it of items) {
+    const z = size(it.s, it.side, it.stop);
+    if (!z) {
+      h += `<div class="card"><div class="top-line"><b>${coin(it.s)}</b>${sideBadge(it.side)}</div><div class="small negc">Fiyat stop seviyesini geçmiş, giriş yok.</div></div>`;
+      continue;
+    }
+    if (z.ok) { totN += z.notional; totM += z.margin; totRisk += z.realRisk; }
+    h += `<div class="card calc ${z.ok ? "" : "dim"}"><div class="top-line"><b>${coin(it.s)}</b>${sideBadge(it.side)}<span class="small muted">${it.kind}</span></div>
+      ${z.ok ? "" : `<div class="small negc">Bakiye bu giriş için yetersiz: %${S.risk} riskle emir ${fUsd(z.notional)} olur, borsa en az ${fUsd(z.minOrder)} ister. Bu stop mesafesiyle gereken bakiye ≈ <b>${fUsd(Math.ceil(z.minOrder * z.stopPct / S.risk))}</b>.</div>`}
+      <div class="kv">
+        <div><span>Miktar</span><b>${z.qty.toFixed(z.decimals)} ${coin(it.s)}</b></div>
+        <div><span>Pozisyon değeri</span><b>${fUsd(z.notional)}</b></div>
+        <div><span>Teminat (${S.lev}x)</span><b>${fUsd(z.margin)}</b></div>
+        <div><span>Stop</span><b>${fmt(it.stop)}</b></div>
+        <div><span>Stop mesafesi</span><b>${z.stopPct.toFixed(2)}%</b></div>
+        <div><span>Gerçek risk</span><b>${fUsd(z.realRisk)}</b></div>
+        <div><span>Tasfiye ≈</span><b class="${z.liqBeforeStop ? "negc" : ""}">${fmt(z.liq)}</b></div>
+      </div>
+      ${z.liqBeforeStop ? `<div class="small negc note">⚠ Bu kaldıraçta tasfiye fiyatı stoptan önce geliyor. Kaldıracı düşür.</div>` : ""}</div>`;
+  }
+  if (items.length) {
+    h += `<div class="card"><div class="kv">
+      <div><span>Toplam pozisyon</span><b>${fUsd(totN)}</b></div>
+      <div><span>Toplam teminat</span><b class="${totM > S.balance ? "negc" : ""}">${fUsd(totM)}</b></div>
+      <div><span>Toplam risk</span><b>${fUsd(totRisk)}</b><em>%${(totRisk / S.balance * 100).toFixed(1)}</em></div>
+    </div><div class="small muted note">Tasfiye fiyatı tek pozisyon (isolated) için yaklaşık değerdir. Coinler birlikte hareket eder; hepsi aynı anda stop olabilir.</div></div>`;
+  }
+  return h;
+}
+
+// ---------------------------------------------------------------- Performans
+function viewPerformans() {
+  const R = S.res;
+  const st = stats(R.trades, S.risk);
+  const cut = CFG.start + (Date.now() - CFG.start) * (1 - CFG.oosFraction);
+  const oos = stats(R.trades.filter(t => t.entryTime >= cut), S.risk);
+  let h = `<h2>Geçmiş test · 2022'den bugüne · 10 coin</h2>
+    <div class="tiles">
+      <div class="tile"><span>İşlem</span><b>${st.trades}</b><em>ayda ≈${st.perMonth.toFixed(1)}</em></div>
+      <div class="tile"><span>Kazanma oranı</span><b>${st.winRate.toFixed(0)}%</b></div>
+      <div class="tile"><span>Ort. işlem</span><b class="${cls(st.avgR)}">${fR(st.avgR)}</b></div>
+      <div class="tile"><span>Profit factor</span><b>${st.pf.toFixed(2)}</b></div>
+      <div class="tile"><span>Toplam</span><b class="${cls(st.totalR)}">${fR(st.totalR, 0)}</b></div>
+      <div class="tile"><span>Maks. düşüş</span><b class="negc">${st.maxDD.toFixed(0)}%</b><em>%${S.risk} riskle</em></div>
+    </div>
+    <div class="small muted note">Komisyon %0,05 ve kayma %0,02 her iki yönde dahil. Test dışı son %30 dönem: ort. ${oos.trades ? fR(oos.avgR) : "–"} (${oos.trades} işlem). Geçmiş sonuç gelecek garantisi değildir.</div>
+    <h2>Kümülatif sonuç (R)</h2><div class="card"><div class="chart-wrap" id="eq"></div></div>`;
+
+  const dirRow = (name, a) => {
+    const tot = a.reduce((x, y) => x + y.R, 0);
+    return `<tr><td>${name}</td><td>${a.length}</td><td>${a.length ? (a.filter(x => x.R > 0).length / a.length * 100).toFixed(0) + "%" : "–"}</td><td>${a.length ? fR(tot / a.length) : "–"}</td><td class="${cls(tot)}">${fR(tot, 1)}</td></tr>`;
+  };
+  h += `<h2>Long / Short</h2><div class="card"><table><thead><tr><th>Yön</th><th>İşlem</th><th>Kazanma</th><th>Ort.</th><th>Toplam</th></tr></thead><tbody>
+    ${dirRow("Short", R.trades.filter(t => t.side === -1))}${dirRow("Long", R.trades.filter(t => t.side === 1))}</tbody></table></div>`;
+
+  const by = {};
+  for (const t of R.trades) (by[t.symbol] ||= []).push(t.R);
+  const rows = SYMBOLS.map(s => ({ s, n: (by[s] || []).length, tot: (by[s] || []).reduce((a, b) => a + b, 0) }));
+  const maxAbs = Math.max(...rows.map(r => Math.abs(r.tot)), 1);
+  h += `<h2>Coin bazında</h2><div class="card"><table><thead><tr><th>Coin</th><th>İşlem</th><th>Toplam</th><th class="bar"></th></tr></thead><tbody>`;
+  for (const r of rows.sort((a, b) => b.tot - a.tot)) {
+    const w = Math.abs(r.tot) / maxAbs * 50;
+    h += `<tr class="tap" data-sym="${r.s}"><td>${coin(r.s)}</td><td>${r.n}</td><td class="${cls(r.tot)}">${fR(r.tot, 1)}</td>
+      <td class="bar"><div class="hbar"><span class="mid"></span><i style="${r.tot >= 0 ? `left:50%;width:${w}%;background:var(--series)` : `right:50%;width:${w}%;background:var(--neg)`}"></i></div></td></tr>`;
+  }
+  h += `</tbody></table></div>`;
+
+  const yr = {};
+  for (const t of R.trades) { const y = new Date(t.entryTime).getUTCFullYear(); (yr[y] ||= []).push(t.R); }
+  h += `<h2>Yıl bazında</h2><div class="card"><table><thead><tr><th>Yıl</th><th>İşlem</th><th>Kazanma</th><th>Ort.</th><th>Toplam</th></tr></thead><tbody>`;
+  for (const y of Object.keys(yr).sort()) {
+    const a = yr[y], tot = a.reduce((x, z) => x + z, 0);
+    h += `<tr><td>${y}</td><td>${a.length}</td><td>${(a.filter(x => x > 0).length / a.length * 100).toFixed(0)}%</td><td>${fR(tot / a.length)}</td><td class="${cls(tot)}">${fR(tot, 1)}</td></tr>`;
+  }
+  h += `</tbody></table></div>`;
+
+  const closed = R.trades.filter(t => t.reason !== "open").sort((a, b) => b.exitTime - a.exitTime).slice(0, 12);
+  h += `<h2>Son kapanan işlemler</h2><div class="card"><table><thead><tr><th>Coin</th><th>Yön</th><th>Çıkış</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
+  for (const t of closed)
+    h += `<tr class="tap" data-sym="${t.symbol}"><td>${coin(t.symbol)}</td><td>${t.side === 1 ? "Long" : "Short"}</td><td>${fDate(t.exitTime)}</td><td>${t.bars}</td><td class="${cls(t.R)}">${fR(t.R)}</td></tr>`;
+  h += `</tbody></table></div>`;
+
+  return { html: h, after: () => {
+    const pts = [{ time: CFG.start, cumR: 0 }, ...st.curve];
+    timeChart($("#eq"), { times: pts.map(p => p.time), series: [{ name: "Toplam", values: pts.map(p => p.cumR), color: "var(--series)" }],
+      hlines: [{ v: 0, color: "var(--axis)" }], H: 210, yFmt: v => v + "R",
+      tipRows: i => i === 0 ? "Başlangıç" : `<b>${fDate(pts[i].time)}</b> · toplam ${fR(pts[i].cumR, 1)}<br>${coin(pts[i].t.symbol)} ${pts[i].t.side === 1 ? "Long" : "Short"} ${fR(pts[i].t.R)}` });
+  } };
+}
+
+// ---------------------------------------------------------------- Bilgi
+function viewBilgi() {
+  return `<h2>Sistem nasıl çalışır?</h2><div class="card">
+    <ol class="rules">
+      <li><b>Yön filtresi:</b> BTC ve coin günlük EMA100'ün altındaysa yalnızca short, üstündeyse yalnızca long aranır.</li>
+      <li><b>Giriş:</b> Günlük kapanış son 20 günün en düşüğünün altına inerse short (en yükseğinin üstüne çıkarsa long). Giriş ertesi gün açılışta.</li>
+      <li><b>İlk stop:</b> girişin 2 × ATR(14) ötesi.</li>
+      <li><b>Çıkış:</b> sabit hedef yok. Stop her gün en iyi kapanışın 3 × ATR gerisine çekilir, geri gitmez. Trend sürdükçe kâr büyür.</li>
+      <li><b>Risk:</b> her işlemde bakiyenin %0,5'i. Pozisyon boyu stop mesafesine göre ayarlanır.</li>
+    </ol></div>
+    <h2>Terimler</h2><div class="card small">
+      <p><b>R:</b> işleme girerken riske edilen tutar. +3R, riskin 3 katı kâr demektir.</p>
+      <p><b>Stopta kilitli:</b> fiyat şimdi stopa dönse bile kalacak kâr.</p>
+      <p><b>ATR:</b> bir coinin günlük ortalama hareket aralığı.</p>
+      <p><b>Tasfiye:</b> kaldıraçlı işlemde teminatın bittiği fiyat. Stoptan önce gelmemeli.</p></div>
+    <h2>Neden bu strateji?</h2><div class="card small">
+    Akademik araştırmalarda kriptoda en sağlam bulunan avantaj trend takibidir (time-series momentum).
+    Kendi testimizde OB/FVG, MTF pullback ve likidite sweep kurulumları rastgele girişten iyi çıkmadı, komisyonla zarar etti.
+    Bu sistem denenen 36 parametre setinin 36'sında komisyon sonrası kârlı çıktı.</div>
+    <h2>Bildirimler</h2><div class="card small">
+    Bildirimler GitHub'da her 4 saatte bir çalışan tarayıcıdan <b>ntfy</b> uygulamasına gelir.
+    Bu uygulama aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</div>
+    <h2>Önemli</h2><div class="card small">
+    Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
+    Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v2</div>`;
 }
 
 // ---------------------------------------------------------------- render
@@ -287,33 +519,52 @@ function render() {
     view.innerHTML = `<div class="card err">Veri alınamadı: ${S.error}<br><span class="small muted">İnternet bağlantını kontrol edip ↻ ile tekrar dene.</span></div>`;
     return;
   }
-  if (!S.res) { view.innerHTML = `<div class="card muted">Binance'ten 5 yıllık günlük veri alınıyor ve sistem hesaplanıyor…</div>`; return; }
-  const out = { islemler: viewIslemler, hesap: viewHesap, performans: viewPerformans, bilgi: viewBilgi }[S.tab]();
+  if (!S.res) {
+    view.innerHTML = `<div class="card skeleton"></div><div class="card skeleton"></div><div class="card skeleton"></div>
+      <div class="small muted" style="text-align:center">Binance'ten günlük veri alınıyor ve sistem hesaplanıyor…</div>`;
+    return;
+  }
+  const out = S.detail ? viewDetail(S.detail)
+    : { islemler: viewIslemler, hesap: viewHesap, performans: viewPerformans, bilgi: viewBilgi }[S.tab]();
   view.innerHTML = typeof out === "string" ? out : out.html;
   if (out.after) out.after();
-  if (S.tab === "hesap") {
-    const bind = (id, key) => $(id).addEventListener("change", e => {
+  view.querySelectorAll(".tap[data-sym]").forEach(el => el.addEventListener("click", () => openDetail(el.dataset.sym)));
+  $("#back")?.addEventListener("click", () => history.back());
+  if (S.tab === "hesap" && !S.detail) {
+    for (const key of ["balance", "risk", "lev"]) $("#" + key).addEventListener("change", e => {
       const v = parseFloat(e.target.value);
-      if (v > 0) { S[key] = v; localStorage.setItem("inditaktor:" + key, v); render(); }
+      if (v > 0) { S[key] = v; localStorage.setItem(LS + key, v); const y = scrollY; render(); scrollTo(0, y); }
     });
-    bind("#bal", "balance"); bind("#risk", "risk");
   }
 }
 
+function openDetail(sym) {
+  S.lastScroll = scrollY;
+  S.detail = sym;
+  history.pushState({ detail: sym }, "");
+  render(); scrollTo(0, 0);
+}
+addEventListener("popstate", () => {
+  if (S.detail) { S.detail = null; render(); scrollTo(0, S.lastScroll || 0); }
+});
+
 document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
-  S.tab = b.dataset.tab; render(); window.scrollTo({ top: 0 });
+  S.tab = b.dataset.tab;
+  if (S.detail) { S.lastScroll = 0; history.back(); return; }        // popstate closes the detail and re-renders
+  render(); scrollTo({ top: 0 });
 }));
 $("#refresh").addEventListener("click", () => refreshAll(false));
-let resizeT;
-window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => S.tab === "performans" && render(), 200); });
+let resizeT, lastW = innerWidth;
+addEventListener("resize", () => {
+  if (innerWidth === lastW) return;                 // ignore mobile URL-bar height changes
+  lastW = innerWidth;
+  clearTimeout(resizeT); resizeT = setTimeout(() => { const y = scrollY; render(); scrollTo(0, y); }, 200);
+});
 
 setInterval(async () => {
   if (document.visibilityState !== "visible" || !S.res) return;
   await refreshPrices();
-  if (S.tab === "islemler" || S.tab === "hesap") {
-    const y = window.scrollY, active = document.activeElement?.id;
-    if (active !== "bal" && active !== "risk") { render(); window.scrollTo(0, y); }
-  }
+  if (document.activeElement?.tagName !== "INPUT" && (S.tab === "islemler" || S.tab === "hesap" || S.detail)) { const y = scrollY; render(); scrollTo(0, y); }
 }, 30_000);
 setInterval(() => document.visibilityState === "visible" && refreshAll(false), 30 * 60_000);
 document.addEventListener("visibilitychange", () => {

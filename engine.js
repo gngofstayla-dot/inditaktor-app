@@ -47,6 +47,32 @@ export async function livePrices(symbols) {
   return Object.fromEntries((await r.json()).map(x => [x.symbol, +x.price]));
 }
 
+// Binance USDT-M futures order minimums (needed to short). Fallback = values read 2026-12-11.
+const RULES_FALLBACK = {
+  BTCUSDT: [50, 0.001], ETHUSDT: [20, 0.001], SOLUSDT: [5, 0.01], BNBUSDT: [5, 0.01], XRPUSDT: [5, 0.1],
+  DOGEUSDT: [5, 1], AVAXUSDT: [5, 1], LINKUSDT: [20, 0.01], ADAUSDT: [5, 1], LTCUSDT: [20, 0.001],
+};
+export async function futuresRules(symbols) {
+  const key = "inditaktor:rules";
+  try {
+    const c = JSON.parse(localStorage.getItem(key));
+    if (c && Date.now() - c.at < DAY) return c.rules;
+  } catch { /* ignore */ }
+  const rules = Object.fromEntries(symbols.map(s => [s, { minN: RULES_FALLBACK[s][0], step: RULES_FALLBACK[s][1], live: false }]));
+  try {
+    const r = await fetch("https://fapi.binance.com/fapi/v1/exchangeInfo");
+    if (r.ok) {
+      for (const x of (await r.json()).symbols) {
+        if (!rules[x.symbol]) continue;
+        const mn = x.filters.find(f => f.filterType === "MIN_NOTIONAL"), lot = x.filters.find(f => f.filterType === "MARKET_LOT_SIZE");
+        if (mn && lot) rules[x.symbol] = { minN: +mn.notional, step: +lot.stepSize, live: true };
+      }
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), rules }));
+    }
+  } catch { /* offline or blocked: fallback values */ }
+  return rules;
+}
+
 // ---------------------------------------------------------------- indicators
 // pandas .ewm(alpha, adjust=False, min_periods=minP).mean()
 function ewm(x, alpha, minP) {
@@ -83,7 +109,7 @@ export function prepare(rows, btcBiasByTime) {
   const hh = rollingPrev(h, CFG.donchian, Math.max);
   const ll = rollingPrev(l, CFG.donchian, Math.min);
   const btc = btcBiasByTime ? t.map(x => btcBiasByTime.get(x) ?? 0) : bias;
-  return { t, o, h, l, c, a, bias, hh, ll, btc, n: rows.length };
+  return { t, o, h, l, c, a, e, bias, hh, ll, btc, n: rows.length };
 }
 
 export function signals(p) {
@@ -111,7 +137,9 @@ export function simulate(sym, p, sig) {
     const risk = (entry - s.stop) * side;
     if (risk <= 0) continue;
     let cur = s.stop, best = entry, realized = 0, exitK = null, reason = null;
+    const path = [];                                  // stop level in force on each bar
     for (let k = j; k < p.n; k++) {
+      path.push(cur);
       if ((side === 1 && p.l[k] <= cur) || (side === -1 && p.h[k] >= cur)) {
         let px = cur;
         if (k > j && ((side === 1 && p.o[k] < cur) || (side === -1 && p.o[k] > cur))) px = p.o[k];
@@ -130,7 +158,7 @@ export function simulate(sym, p, sig) {
     const costR = 2 * costSide * entry / risk;
     trades.push({ symbol: sym, side, entry, stop0: s.stop, risk, stop: cur, best,
       entryTime: p.t[j], exitTime: p.t[exitK], exitPx: reason === "open" ? null : realized * risk * side + entry,
-      R: realized - costR, costR, bars: exitK - j, reason });
+      R: realized - costR, costR, bars: exitK - j, reason, j, exitK, path });
     busy = exitK;
   }
   // a signal on the last closed candle -> entry at today's open (not in the data yet)

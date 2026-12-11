@@ -145,6 +145,54 @@ input[type=number] {
 .calc-row .top-line { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 
 .err { border-color: var(--bad); }
-ul.rules { padding-left: 18px; margin: 6px 0; }
-ul.rules li { margin: 4px 0; }
+ul.rules, ol.rules { padding-left: 20px; margin: 6px 0; }
+ul.rules li, ol.rules li { margin: 6px 0; }
+
+/* ---- v2 ---- */
+button.tap { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.card.tap { transition: transform .08s ease, border-color .15s ease; }
+button.card.tap:active { transform: scale(.985); }
+button.card.tap:hover { border-color: color-mix(in srgb, var(--series) 45%, var(--border)); }
+tr.tap { cursor: pointer; }
+.chev { margin-left: auto; color: var(--ink-2); display: inline-flex; }
+.pos-card .since + .chev { margin-left: 4px; }
+.spark { display: block; width: 100%; height: 44px; margin: 2px 0 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--ink-2); margin: 2px 4px 6px; }
+.card .legend { margin: 8px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 16px; height: 0; }
+
+.banner { border-left: 4px solid var(--ink-2); }
+.banner.is-short { border-left-color: var(--short); background: color-mix(in srgb, var(--short) 8%, var(--surface)); }
+.banner.is-long { border-left-color: var(--long); background: color-mix(in srgb, var(--long) 8%, var(--surface)); }
+.regime { font-size: 22px; line-height: 1; margin-top: 2px; }
+.is-short .regime { color: var(--short); }
+.is-long .regime { color: var(--long); }
+.regime-title { font-size: 15px; margin-bottom: 2px; }
+
+.tile em, .kv em { display: block; font-style: normal; font-size: 11px; color: var(--ink-2); margin-top: 1px; }
+.tiles + .note, .note { margin: 8px 4px 0; }
+.card .note { margin: 10px 0 0; }
+.tiles.in-card { margin: 12px 0; }
+.tiles.in-card .tile { background: var(--surface-2); border-color: transparent; }
+.tiles.in-card .tile b { font-size: 16px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+td.st { white-space: nowrap; font-size: 12px; font-weight: 600; }
+td.st svg { vertical-align: -2px; }
+.card.calc .top-line, .card .top-line { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.card.dim .kv { opacity: .5; }
+.badge.flat-b { background: var(--surface-2); color: var(--ink-2); }
+
+.list { padding-top: 4px; padding-bottom: 4px; }
+button.flat { background: none; border: 0; border-top: 1px solid var(--border); grid-template-columns: 1fr auto auto; padding: 10px 0; }
+button.flat:first-child { border-top: 0; }
+button.flat .chev { margin-left: 0; }
+
+.detail-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; }
+.detail-head .back { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; }
+.sym.big { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+
+.skeleton { height: 96px; background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.tabs button .ti svg { display: block; }
 a { color: var(--series); }
