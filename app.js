@@ -1,4 +1,5 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js";
+import { createChart } from "./chart.js";
 
 const ALL = [...SYMBOLS, ...METALS];
 
@@ -16,6 +17,9 @@ const S = {
   balance: +localStorage.getItem(LS + "balance") || 1000,
   risk: +localStorage.getItem(LS + "risk") || 0.5,
   lev: +localStorage.getItem(LS + "lev") || 2,
+  chartSym: localStorage.getItem(LS + "chartSym") || "BTCUSDT",
+  chartState: {},               // per-symbol view state (zoom, scroll, tool, overlays) kept across re-renders
+  chart: null,
 };
 const MMR = 0.005;              // approx. maintenance margin rate for the liquidation estimate
 
@@ -314,7 +318,8 @@ function viewDetail(sym) {
     <div><div class="sym big">${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`} ${evBadge(sym)}</div>
     <div class="small muted">Anlık ${fmt(px)} USDT</div></div></div>`;
 
-  h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div></div>`;
+  h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div>
+    <button class="open-chart" id="openchart">Mum grafiği ve çizim araçları ›</button></div>`;
 
   if (t) {
     const m = metrics(t);
@@ -586,7 +591,69 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v3</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v4</div>`;
+}
+
+// ---------------------------------------------------------------- Grafik
+function levelRows(sym) {
+  const ps = S.res.perSymbol[sym], p = ps.p, px = price(sym), n = p.n;
+  const d = v => `<span class="${v >= px ? "pos" : "negc"}">${fPct((v / px - 1) * 100)}</span>`;
+  const row = (color, dash, name, v, extra = "") =>
+    `<tr><td><i style="border-top:2px ${dash ? "dashed" : "solid"} ${color}"></i>${name}</td><td>${fmt(v)}</td><td>${extra || d(v)}</td></tr>`;
+  let r = row("var(--series)", true, "Anlık fiyat", px, "–");
+  if (ps.open) {
+    const m = metrics(ps.open);
+    r += row("var(--ink-2)", true, "Giriş", ps.open.entry, `<span class="${cls(m.openR)}">${fR(m.openR)}</span>`);
+    r += row("var(--warn)", false, "Güncel stop", ps.open.stop);
+    r += row("var(--warn)", true, "İlk stop", ps.open.stop0);
+  } else if (ps.pending) {
+    r += row("var(--warn)", true, "Yeni sinyal · ilk stop", ps.pending.stop);
+  } else {
+    r += row("var(--long)", true, "Long tetik (20g yüksek)", ps.trig.hi);
+    if (!ps.metal) r += row("var(--short)", true, "Short tetik (20g düşük)", ps.trig.lo);
+  }
+  r += row("var(--ink-2)", false, "EMA100 (trend)", p.e[n - 1]);
+  const y = Math.max(0, n - 365), hi1 = Math.max(...p.h.slice(y)), lo1 = Math.min(...p.l.slice(y));
+  r += row("var(--grid)", false, "1 yıl en yüksek", hi1) + row("var(--grid)", false, "1 yıl en düşük", lo1);
+  const c30 = p.c[Math.max(0, n - 31)];
+  return { rows: r, atr: p.a[n - 1], atrPct: p.a[n - 1] / px * 100, ch30: (px / c30 - 1) * 100, trend: p.bias[n - 1] };
+}
+
+function viewGrafik() {
+  const ps = S.res.perSymbol;
+  if (!ps[S.chartSym]) S.chartSym = "BTCUSDT";
+  const sym = S.chartSym, x = ps[sym];
+  let h = `<div class="sym-strip" id="symstrip">${ALL.filter(s => ps[s]).map(s => {
+    const dot = ps[s].open ? (ps[s].open.side === 1 ? "l" : "s") : ps[s].pending ? (ps[s].pending.side === 1 ? "l" : "s") : "";
+    return `<button data-chart="${s}" aria-pressed="${s === sym}"><span class="dot ${dot}"></span>${coin(s)}</button>`;
+  }).join("")}</div>`;
+  h += `<div class="cx" id="cx"></div>`;
+  const L = levelRows(sym);
+  h += `<h2>${coin(sym)} · önemli seviyeler</h2><div class="card"><table class="lvl"><thead><tr><th>Seviye</th><th>Fiyat</th><th>Uzaklık</th></tr></thead><tbody id="lvlbody">${L.rows}</tbody></table>
+    <div class="kv" style="margin-top:10px">
+      <div><span>Trend (EMA100)</span><b class="${L.trend > 0 ? "pos" : "negc"}">${L.trend > 0 ? "Yukarı" : "Aşağı"}</b></div>
+      <div><span>ATR(14) · günlük oynaklık</span><b>${fmt(L.atr)}</b><em>${L.atrPct.toFixed(2)}%</em></div>
+      <div><span>Son 30 gün</span><b class="${cls(L.ch30)}">${fPct(L.ch30)}</b></div>
+    </div></div>`;
+  h += `<h2>Grafikte ne görüyorsun?</h2><div class="card small key-list">
+    <div><i class="box" style="background:var(--long)"></i>Yeşil mum: gün yükselişle kapandı · <i class="box" style="background:var(--short)"></i>kırmızı: düşüşle</div>
+    <div><i style="border-color:var(--ink-2)"></i>EMA100: fiyat üstündeyse yükseliş, altındaysa düşüş trendi</div>
+    <div><i style="border-color:var(--long);border-top-style:dashed"></i><span>20 günlük kanal: kapanış üst çizgiyi kırarsa long, alt çizgiyi kırarsa short sinyali</span></div>
+    <div><i style="border-color:var(--warn)"></i>İz süren stop: her gün sadece kâr yönüne kayar</div>
+    <div><i class="box" style="background:color-mix(in srgb, var(--long) 25%, transparent)"></i>İşlem alanı: girişten çıkışa, yeşil kârlı · kırmızı zararlı. ▲ L long, ▼ S short girişi, ✕ çıkış ve sonucu (R)</div>
+    <div><i style="border-color:var(--series)"></i>Senin çizimlerin (bu telefonda saklanır)</div>
+    <div class="muted">Çizimler ve seviyeler sadece görsel yardımcıdır; sistemin sinyalleri yalnızca yukarıdaki kurallarla oluşur.</div></div>`;
+  return { html: h, after: () => {
+    $("#symstrip").addEventListener("click", e => {
+      const b = e.target.closest("[data-chart]"); if (!b) return;
+      S.chartSym = b.dataset.chart; localStorage.setItem(LS + "chartSym", S.chartSym);
+      render(); scrollTo(0, 0);
+    });
+    $("#symstrip [aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    const st = S.chartState[sym] ??= {};
+    S.chart = createChart($("#cx"), { p: x.p, trades: x.trades, open: x.open, pending: x.pending, trig: x.trig,
+      metal: !!x.metal, sym, name: coin(sym), livePrice: price(sym), fmt, state: st });
+  } };
 }
 
 // ---------------------------------------------------------------- render
@@ -602,12 +669,18 @@ function render() {
       <div class="small muted" style="text-align:center">Binance'ten günlük veri alınıyor ve sistem hesaplanıyor…</div>`;
     return;
   }
+  S.chart?.destroy(); S.chart = null;
+  document.body.classList.toggle("wide", S.tab === "grafik" && !S.detail);
   const out = S.detail ? viewDetail(S.detail)
-    : { islemler: viewIslemler, hesap: viewHesap, performans: viewPerformans, bilgi: viewBilgi }[S.tab]();
+    : { islemler: viewIslemler, grafik: viewGrafik, hesap: viewHesap, performans: viewPerformans, bilgi: viewBilgi }[S.tab]();
   view.innerHTML = typeof out === "string" ? out : out.html;
   if (out.after) out.after();
   view.querySelectorAll(".tap[data-sym]").forEach(el => el.addEventListener("click", () => openDetail(el.dataset.sym)));
   $("#back")?.addEventListener("click", () => history.back());
+  $("#openchart")?.addEventListener("click", () => {
+    S.chartSym = S.detail; localStorage.setItem(LS + "chartSym", S.chartSym);
+    S.tab = "grafik"; S.lastScroll = 0; history.back();
+  });
   if (S.tab === "hesap" && !S.detail) {
     for (const key of ["balance", "risk", "lev"]) $("#" + key).addEventListener("change", e => {
       const v = parseFloat(e.target.value);
@@ -642,6 +715,11 @@ addEventListener("resize", () => {
 setInterval(async () => {
   if (document.visibilityState !== "visible" || !S.res) return;
   await refreshPrices();
+  if (S.tab === "grafik" && !S.detail) {                         // keep chart state: update price and levels only
+    S.chart?.setPrice(price(S.chartSym));
+    const b = $("#lvlbody"); if (b) b.innerHTML = levelRows(S.chartSym).rows;
+    return;
+  }
   if (document.activeElement?.tagName !== "INPUT" && (S.tab === "islemler" || S.tab === "hesap" || S.detail)) { const y = scrollY; render(); scrollTo(0, y); }
 }, 30_000);
 setInterval(() => document.visibilityState === "visible" && refreshAll(false), 30 * 60_000);

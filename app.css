@@ -65,7 +65,7 @@ main { max-width: 600px; margin: 0 auto; padding: 14px 14px 24px; }
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   background: var(--surface); border-top: 1px solid var(--border);
 }
@@ -199,3 +199,53 @@ button.flat .chev { margin-left: 0; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 .tabs button .ti svg { display: block; }
 a { color: var(--series); }
+
+/* ---------- v4: Grafik ---------- */
+body.wide main { max-width: 1100px; }
+.sym-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+.sym-strip::-webkit-scrollbar { display: none; }
+.sym-strip button {
+  flex: none; border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+  padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; gap: 6px; align-items: center;
+}
+.sym-strip button[aria-pressed="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); }
+.sym-strip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-2); }
+.sym-strip .dot.l { background: var(--long); } .sym-strip .dot.s { background: var(--short); }
+.cx { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
+.cx-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.cx-seg { display: flex; background: var(--surface-2); border-radius: 10px; padding: 2px; }
+.cx-seg button {
+  border: 0; background: none; padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  color: var(--ink-2); cursor: pointer; display: flex; align-items: center; min-height: 34px;
+}
+.cx-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.cx-tools { flex: 1; justify-content: space-between; }
+.cx-tools button { padding: 6px 8px; }
+.cx-ic { border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; width: 38px; height: 38px; display: grid; place-items: center; cursor: pointer; color: var(--ink-2); }
+.cx-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.cx-chips::-webkit-scrollbar { display: none; }
+.cx-chip { flex: none; border: 1px solid var(--border); background: none; border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.cx-chip[aria-pressed="true"] { color: var(--ink); border-color: var(--ink-2); background: var(--surface-2); }
+.cx-wrap { position: relative; border-radius: 8px; overflow: hidden; }
+.cx-wrap canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.cx-leg {
+  position: absolute; left: 6px; top: 4px; right: 76px; pointer-events: none; font-size: 11px; line-height: 1.45;
+  font-variant-numeric: tabular-nums; text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface);
+}
+.cx-leg .up { color: var(--long); } .cx-leg .dn { color: var(--short); } .cx-leg .wr { color: var(--warn); }
+.cx-last {
+  position: absolute; right: 76px; bottom: 30px; border: 1px solid var(--border); background: var(--surface-2);
+  border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
+.cx-hint { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--ink-2); padding: 6px 2px 0; min-height: 26px; }
+.cx-hint span { flex: 1; }
+.cx-clear { border: 1px solid var(--short); color: var(--short); background: none; border-radius: 8px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
+.cx.cx-fs { position: fixed; inset: 0; z-index: 20; border-radius: 0; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; }
+body.cx-noscroll { overflow: hidden; }
+.lvl td:last-child, .lvl td:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+.lvl i { display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; }
+.key-list { display: grid; gap: 6px; }
+.key-list div { display: flex; gap: 8px; align-items: center; }
+.key-list i { flex: none; width: 22px; height: 0; border-top: 2px solid; }
+.key-list i.box { height: 10px; border: 0; border-radius: 2px; }
+.open-chart { width: 100%; margin-top: 10px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 10px; font-weight: 700; cursor: pointer; }
