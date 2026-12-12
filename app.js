@@ -1,5 +1,5 @@
-import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js";
-import { createChart } from "./chart.js";
+import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js?v=4";
+import { createChart } from "./chart.js?v=4";
 
 const ALL = [...SYMBOLS, ...METALS];
 
