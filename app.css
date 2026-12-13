@@ -249,3 +249,17 @@ body.cx-noscroll { overflow: hidden; }
 .key-list i { flex: none; width: 22px; height: 0; border-top: 2px solid; }
 .key-list i.box { height: 10px; border: 0; border-radius: 2px; }
 .open-chart { width: 100%; margin-top: 10px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 10px; font-weight: 700; cursor: pointer; }
+
+/* ---------- v5: search ---------- */
+.search-btn { display: flex; gap: 6px; align-items: center; background: var(--series) !important; color: #fff !important; border-color: var(--series) !important; }
+.search-top { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.search-top input { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); padding: 0 12px; font-size: 16px; }
+.card.list { padding: 4px 12px; }
+.srow { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.srow:last-child { border-bottom: 0; }
+.sopen { flex: 1; display: flex; gap: 10px; align-items: baseline; background: none; border: 0; padding: 11px 0; text-align: left; cursor: pointer; }
+.sadd { border: 1px solid var(--series); color: var(--series); background: none; border-radius: 8px; padding: 4px 12px; font-weight: 700; cursor: pointer; }
+.sdel { border: 0; background: none; color: var(--short); padding: 8px; cursor: pointer; }
+.mtf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mtf div { background: var(--surface-2); border-radius: 8px; padding: 8px; text-align: center; }
+.mtf b { display: block; font-size: 15px; }

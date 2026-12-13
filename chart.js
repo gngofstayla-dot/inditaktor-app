@@ -43,6 +43,32 @@ function series(p, tf) {
   return { t, o, h, l, c, last, map, n: t.length };
 }
 
+// Support/resistance zones from confirmed daily swing pivots (same method as inditaktor/zones.py).
+// Visual aid only: in the 2022-2026 test, entries at these zones did not beat random levels.
+export function srZones(p, L = 5, lookback = 250, tol = 0.6, minTouch = 2) {
+  const n = p.n, i = n - 1, a = p.a[i];
+  if (!(a > 0) || n < 2 * L + 2) return [];
+  const pts = [];
+  for (let j = Math.max(L, i - lookback - L); j <= i - L; j++) {
+    let isH = true, isL = true;
+    for (let k = j - L; k <= j + L; k++) { if (p.h[k] > p.h[j]) isH = false; if (p.l[k] < p.l[j]) isL = false; }
+    if (j + L < i - lookback) continue;
+    if (isH) pts.push([p.h[j], j]);
+    if (isL) pts.push([p.l[j], j]);
+  }
+  pts.sort((x, y) => x[0] - y[0]);
+  const groups = [];
+  for (const pt of pts) {
+    const g = groups[groups.length - 1];
+    if (g && pt[0] - g[g.length - 1][0] <= tol * a) g.push(pt); else groups.push([pt]);
+  }
+  return groups.filter(g => g.length >= minTouch).map(g => {
+    let lo = Math.min(...g.map(x => x[0])), hi = Math.max(...g.map(x => x[0]));
+    if (hi - lo < 0.3 * a) { const m = (hi + lo) / 2; lo = m - 0.15 * a; hi = m + 0.15 * a; }
+    return { lo, hi, touches: g.length, from: Math.min(...g.map(x => x[1])) };
+  });
+}
+
 function niceStep(span, count) {
   const s0 = span / Math.max(1, count), mag = 10 ** Math.floor(Math.log10(s0));
   return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= s0);
@@ -53,6 +79,8 @@ export function createChart(root, o) {
   const st = o.state;
   st.tf ??= "1d"; st.tool ??= "none"; st.yz ??= 1; st.fs ??= false;
   st.ov ??= { ema: true, ch: !o.open, stop: true, tr: true, lv: true, mag: true };
+  st.ov.zn ??= true;
+  const zones = srZones(o.p);
   const drawKey = "inditaktor:draw:" + o.sym;
   let drawings = []; try { drawings = JSON.parse(localStorage.getItem(drawKey)) || []; } catch { drawings = []; }
   const save = () => localStorage.setItem(drawKey, JSON.stringify(drawings));
@@ -65,7 +93,7 @@ export function createChart(root, o) {
         `<button data-v="${k}" title="${{ none: "Gezin / artı imleci", hline: "Yatay çizgi", trend: "Trend çizgisi", measure: "Ölç", erase: "Sil" }[k]}">${ICO[k]}</button>`).join("")}</div>
       <button class="cx-ic" data-act="fs" title="Tam ekran">${ICO.fs}</button>
     </div>
-    <div class="cx-chips">${chip("ema", "EMA100")}${chip("ch", "20g kanal")}${chip("stop", "İz süren stop")}${chip("tr", "İşlemler")}${chip("lv", "Seviyeler")}${chip("mag", "Mıknatıs")}</div>
+    <div class="cx-chips">${chip("zn", "Destek/Direnç")}${chip("ema", "EMA100")}${chip("ch", "20g kanal")}${chip("stop", "İz süren stop")}${chip("tr", "İşlemler")}${chip("lv", "Seviyeler")}${chip("mag", "Mıknatıs")}</div>
     <div class="cx-wrap"><canvas></canvas><div class="cx-leg"></div><button class="cx-last" hidden>Son mum ›</button></div>
     <div class="cx-hint"><span></span><button class="cx-clear" hidden>Tüm çizimleri sil</button></div>`;
   const cv = root.querySelector("canvas"), ctx = cv.getContext("2d");
@@ -231,6 +259,20 @@ export function createChart(root, o) {
           ctx.lineTo(x + st.bw / 2, y);
         }
         ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+
+    // ---- support / resistance zones (daily pivots; drawn from their first touch to the right edge)
+    if (st.ov.zn) {
+      const ref = ok(price) ? price : D.c[D.n - 1];
+      for (const z of zones) {
+        if (z.hi < lo || z.lo > hi) continue;
+        const sup = z.hi < ref, res = z.lo > ref, col = sup ? C.up : res ? C.dn : C.ink2;
+        const x0 = Math.max(0, X(D.map[z.from]) - st.bw / 2), y0 = Y(z.hi), y1 = Y(z.lo);
+        ctx.fillStyle = alpha(col, 0.13); ctx.fillRect(x0, y0, pw - x0, Math.max(2, y1 - y0));
+        line(x0, y0, pw, y0, alpha(col, 0.5), 1); line(x0, y1, pw, y1, alpha(col, 0.5), 1);
+        ctx.font = font(10, 700); ctx.fillStyle = col; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+        ctx.fillText(`${sup ? "Destek" : res ? "Direnç" : "Bölge"} ×${z.touches}`, pw - 6, y0 - 1);
       }
     }
 

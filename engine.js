@@ -22,6 +22,10 @@ export const METAL_INFO = {
     res: { trades: 139, win: 38.8, avgR: 0.425, pf: 1.74, totalR: 59.1, oosAvgR: 0.779, randomR: 0.332, randomP95: 0.88, grid: "36/36", gridPF: 1.60, losingYears: 11, years: 26, shortR: -0.143 } },
 };
 const isMetal = s => METALS.includes(s);
+// Symbols added by search. Binance USDT-M TradFi contracts (stocks, commodities) load from fapi
+// with weekday bars only; everything else is Binance spot.
+const FAPI_SYMS = new Set(METALS);
+const useFapi = s => FAPI_SYMS.has(s);
 
 const API = "https://data-api.binance.vision/api/v3";
 const FAPI = "https://fapi.binance.com/fapi/v1";
@@ -36,17 +40,18 @@ export async function loadDaily(sym, { force = false } = {}) {
   }
   const now = Date.now();
   let lastClosed = Math.floor(now / DAY) * DAY - DAY;       // open time of the last closed day
-  if (isMetal(sym)) while ([0, 6].includes(new Date(lastClosed).getUTCDay())) lastClosed -= DAY;
+  const fa = useFapi(sym);
+  if (fa) while ([0, 6].includes(new Date(lastClosed).getUTCDay())) lastClosed -= DAY;
   if (!rows.length || rows[rows.length - 1][0] < lastClosed) {
     let start = rows.length ? rows[rows.length - 1][0] + DAY : CFG.start;
-    const url = isMetal(sym) ? `${FAPI}/klines` : `${API}/klines`, lim = isMetal(sym) ? 1500 : 1000;
+    const url = fa ? `${FAPI}/klines` : `${API}/klines`, lim = fa ? 1500 : 1000;
     for (;;) {
       const r = await fetch(`${url}?symbol=${sym}&interval=1d&startTime=${start}&limit=${lim}`);
       if (!r.ok) throw new Error(`${sym}: HTTP ${r.status}`);
       const d = await r.json();
       for (const k of d) {
         if (k[0] + DAY > now) continue;                                   // still-open day
-        if (isMetal(sym) && [0, 6].includes(new Date(k[0]).getUTCDay())) continue;   // metals: weekday bars, as researched
+        if (fa && [0, 6].includes(new Date(k[0]).getUTCDay())) continue;   // TradFi: weekday bars, as researched
         rows.push([k[0], +k[1], +k[2], +k[3], +k[4]]);
       }
       if (d.length < lim) break;
@@ -60,7 +65,7 @@ export async function loadDaily(sym, { force = false } = {}) {
 }
 
 export async function livePrices(symbols) {
-  const spot = symbols.filter(s => !isMetal(s)), met = symbols.filter(isMetal);
+  const spot = symbols.filter(s => !useFapi(s)), met = symbols.filter(useFapi);
   const out = {};
   const jobs = [];
   if (spot.length) jobs.push(fetch(`${API}/ticker/price?symbols=${encodeURIComponent(JSON.stringify(spot))}`)
@@ -231,6 +236,68 @@ export function stats(trades, riskPct = 0.5) {
   };
 }
 
+// ---------------------------------------------------------------- search any market
+const KIND = { EQUITY: "Hisse", KR_EQUITY: "Hisse", HK_EQUITY: "Hisse", CN_EQUITY: "Hisse", TW_EQUITY: "Hisse",
+  COMMODITY: "Emtia", INDEX: "Endeks", FX: "Döviz" };
+// [{s, base, kind, src}] - Binance spot USDT pairs + USDT-M TradFi perpetuals. Cached for a day.
+export async function marketList() {
+  const key = "inditaktor:markets2";
+  try {
+    const c = JSON.parse(localStorage.getItem(key));
+    if (c && Date.now() - c.at < DAY && c.list.length > 100) { c.list.filter(x => x.src === "fapi").forEach(x => FAPI_SYMS.add(x.s)); return c.list; }
+  } catch { /* ignore */ }
+  const list = [];
+  const [sp, fu] = await Promise.allSettled([
+    fetch(`${API}/exchangeInfo?permissions=SPOT`).then(r => r.json()),
+    fetch(`${FAPI}/exchangeInfo`).then(r => r.json()),
+  ]);
+  if (fu.status === "fulfilled") for (const x of fu.value.symbols) {
+    if (x.status !== "TRADING" || !/PERPETUAL$/.test(x.contractType) || !KIND[x.underlyingType]) continue;
+    list.push({ s: x.symbol, base: x.baseAsset, kind: KIND[x.underlyingType], src: "fapi" });
+  }
+  if (sp.status === "fulfilled") for (const x of sp.value.symbols) {
+    if (x.status !== "TRADING" || x.quoteAsset !== "USDT" || list.some(y => y.s === x.symbol)) continue;
+    if (/^(USDC|FDUSD|TUSD|USDP|DAI|EUR|AEUR|EURI|USD1|XUSD|BFUSD|RLUSD)$/.test(x.baseAsset)) continue;   // stablecoins
+    list.push({ s: x.symbol, base: x.baseAsset, kind: "Kripto", src: "spot" });
+  }
+  list.filter(x => x.src === "fapi").forEach(x => FAPI_SYMS.add(x.s));
+  if (list.length > 100) try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch { /* full */ }
+  return list;
+}
+export const registerFapi = syms => syms.forEach(s => FAPI_SYMS.add(s));
+
+// Run the system rules on a symbol the user picked. Crypto: same rules as the tested list
+// (BTC filter, both sides). TradFi: own EMA100 filter, long only (as researched on metals).
+export async function analyzeSymbol(sym, btcBiasMap, { force = false } = {}) {
+  const fa = useFapi(sym);
+  const p = prepare(await loadDaily(sym, { force }), fa ? null : btcBiasMap);
+  if (p.n < 30) throw new Error("Yeterli veri yok");
+  const { trades, pending } = simulate(sym, p, signals(p, fa));
+  return { p, trades, pending, open: trades.find(t => t.reason === "open") || null, trig: triggers(p),
+    lastClose: p.c[p.n - 1], lastTime: p.t[p.n - 1], metal: fa, custom: true, st: stats(trades), days: p.n };
+}
+
+// Direction per timeframe: last closed candle vs EMA50. Cached 5 minutes.
+const TF_MS = { "1w": 7 * DAY, "1d": DAY, "4h": 4 * 3600e3, "1h": 3600e3, "30m": 1800e3, "15m": 900e3 };
+const tfCache = new Map();
+export async function tfDirections(sym) {
+  const key = sym, c = tfCache.get(key);
+  if (c && Date.now() - c.at < 300e3) return c.out;
+  const base = useFapi(sym) ? `${FAPI}/klines` : `${API}/klines`;
+  const out = {};
+  await Promise.all(Object.keys(TF_MS).map(async tf => {
+    try {
+      const d = await (await fetch(`${base}?symbol=${sym}&interval=${tf}&limit=200`)).json();
+      const rows = d.filter(k => k[0] + TF_MS[tf] <= Date.now()).map(k => +k[4]);
+      const e = ema(rows, 50), n = rows.length;
+      if (n < 51) return;
+      out[tf] = { dir: Math.sign(rows[n - 1] - e[n - 1]), dist: (rows[n - 1] / e[n - 1] - 1) * 100 };
+    } catch { /* leave out */ }
+  }));
+  tfCache.set(key, { at: Date.now(), out });
+  return out;
+}
+
 // ---------------------------------------------------------------- run everything
 export async function runAll({ force = false, onProgress } = {}) {
   const raw = {};
@@ -263,5 +330,5 @@ export async function runAll({ force = false, onProgress } = {}) {
       metalTrades = metalTrades.concat(trades);
     } catch { /* leave the metal out */ }
   }));
-  return { perSymbol, trades: all, metalTrades, btcBias: btcP.bias[btcP.n - 1], asOf: btcP.t[btcP.n - 1] };
+  return { perSymbol, trades: all, metalTrades, btcBias: btcP.bias[btcP.n - 1], asOf: btcP.t[btcP.n - 1], btcBiasMap: btcBias };
 }

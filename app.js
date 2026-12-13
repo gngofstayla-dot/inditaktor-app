@@ -1,7 +1,15 @@
-import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY } from "./engine.js?v=4";
-import { createChart } from "./chart.js?v=4";
+import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=5";
+import { createChart } from "./chart.js?v=5";
 
 const ALL = [...SYMBOLS, ...METALS];
+// user's own symbols (search): [{s, base, kind, src}]
+const loadWatch = () => { try { return JSON.parse(localStorage.getItem("inditaktor:watch")) || []; } catch { return []; } };
+const saveWatch = () => localStorage.setItem("inditaktor:watch", JSON.stringify(S.watch));
+// Yahoo tickers for the notifier (GitHub servers can't reach Binance futures)
+const YAHOO = { XAU: "GC=F", XAG: "SI=F", XPT: "PL=F", XPD: "PA=F", COPPER: "HG=F", CL: "CL=F", BZ: "BZ=F",
+  NATGAS: "NG=F", SAMSUNG: "005930.KS", SKHYNIX: "000660.KS", HYUNDAI: "005380.KS", BRKB: "BRK-B" };
+const notifierName = w => w.src === "spot" ? w.s : (YAHOO[w.base] || w.base);
 
 const $ = s => document.querySelector(s);
 const view = $("#view");
@@ -20,7 +28,12 @@ const S = {
   chartSym: localStorage.getItem(LS + "chartSym") || "BTCUSDT",
   chartState: {},               // per-symbol view state (zoom, scroll, tool, overlays) kept across re-renders
   chart: null,
+  watch: loadWatch(),
+  search: null,                 // {q, kind} while the search screen is open
+  markets: null,
 };
+registerFapi(S.watch.filter(w => w.src === "fapi").map(w => w.s));
+const watchSyms = () => S.watch.map(w => w.s).filter(s => !ALL.includes(s));
 const MMR = 0.005;              // approx. maintenance margin rate for the liquidation estimate
 
 // ---------------------------------------------------------------- format
@@ -31,14 +44,14 @@ const fR = (x, d = 2) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "R";
 const fPct = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "%";
 const fDate = t => { const d = new Date(t); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`; };
 const fUsd = (x, sign = false) => (sign ? (x >= 0 ? "+" : "−") : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) >= 100 ? 0 : 2 }) + " USDT";
-const coin = s => METAL_INFO[s] ? METAL_INFO[s].name : s.replace("USDT", "");
+const coin = s => METAL_INFO[s] ? METAL_INFO[s].name : (S.watch.find(w => w.s === s)?.base ?? s.replace("USDT", ""));
 const evBadge = s => METAL_INFO[s] ? (METAL_INFO[s].evidence === "strong"
   ? `<span class="badge ev-strong">GÜÇLÜ KANIT</span>` : `<span class="badge ev-weak">ZAYIF KANIT</span>`) : "";
 // typical / widest initial stop (%) from the 2000-2026 metal research (Binance history is too short)
 const METAL_STOPS = { XAUUSDT: [2.27, 6.35], XAGUSDT: [3.47, 8.85] };
 const cls = x => x >= 0 ? "pos" : "negc";
 const sideBadge = side => side === 1 ? `<span class="badge long">LONG</span>` : `<span class="badge short">SHORT</span>`;
-const price = s => S.prices[s] ?? S.res?.perSymbol[s].lastClose;
+const price = s => S.prices[s] ?? S.res?.perSymbol[s]?.lastClose;
 const riskUsd = () => S.balance * S.risk / 100;
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 const floorStep = (q, step) => Math.floor(q / step + 1e-9) * step;
@@ -59,6 +72,7 @@ async function refreshAll(force = false) {
       runAll({ force, onProgress: (d, n) => setStatus(`Veri ${d}/${n}`) }),
       futuresRules(ALL),
     ]);
+    await Promise.all(watchSyms().map(s => addCustom(s, res, force)));
     S.res = res; S.rules = rules;
     await refreshPrices();
   } catch (e) {
@@ -68,9 +82,14 @@ async function refreshAll(force = false) {
   render();
 }
 
+async function addCustom(sym, res = S.res, force = false) {
+  try { res.perSymbol[sym] = await analyzeSymbol(sym, res.btcBiasMap, { force }); }
+  catch (e) { res.perSymbol[sym] = null; }
+}
+
 async function refreshPrices() {
   try {
-    S.prices = { ...S.prices, ...(await livePrices(ALL)) };
+    S.prices = { ...S.prices, ...(await livePrices([...ALL, ...watchSyms().filter(s => S.res?.perSymbol[s])])) };
     S.priceTime = new Date();
   } catch (e) { /* keep last prices */ }
   updateStatus();
@@ -591,7 +610,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v4</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v5</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
@@ -619,15 +638,114 @@ function levelRows(sym) {
   return { rows: r, atr: p.a[n - 1], atrPct: p.a[n - 1] / px * 100, ch30: (px / c30 - 1) * 100, trend: p.bias[n - 1] };
 }
 
+const SEARCH_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+function viewSearch() {
+  const q = S.search.q.trim().toUpperCase(), kind = S.search.kind;
+  const kinds = ["Tümü", "Kripto", "Hisse", "Emtia", "Endeks"];
+  let h = `<div class="search-top"><button class="icon-btn" id="sclose" aria-label="Kapat">${ICON.back}</button>
+    <input id="sq" type="search" inputmode="search" autocomplete="off" placeholder="Ara: BTC, PEPE, AAPL, NVDA, Petrol…" value="${S.search.q.replace(/"/g, "")}"></div>
+    <div class="cx-chips" id="skind">${kinds.map(k => `<button class="cx-chip" data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>`;
+  if (S.watch.length) h += `<h2>Takip listen</h2><div class="card list">${S.watch.map(w =>
+    `<div class="srow"><button class="sopen" data-s="${w.s}"><b>${w.base}</b><span class="muted small">${w.kind}</span></button>
+     <button class="sdel" data-del="${w.s}" aria-label="${w.base} listeden çıkar">${ICON.no}</button></div>`).join("")}</div>`;
+  if (!S.markets) return h + `<div class="card small muted">Piyasa listesi yükleniyor…</div>`;
+  const alias = { PETROL: "CL", BRENT: "BZ", ALTIN: "XAU", GUMUS: "XAG", GÜMÜŞ: "XAG", BAKIR: "COPPER", DOGALGAZ: "NATGAS", "DOĞALGAZ": "NATGAS" };
+  const qq = alias[q] || q;
+  let res = S.markets.filter(m => (kind === "Tümü" || m.kind === kind) && (!qq || m.base.startsWith(qq) || m.s.startsWith(qq)));
+  res.sort((a, b) => (a.base === qq ? -1 : 0) - (b.base === qq ? -1 : 0) || a.base.length - b.base.length || a.base.localeCompare(b.base));
+  const total = res.length; res = res.slice(0, 60);
+  h += `<h2>${qq ? "Sonuçlar" : kind === "Tümü" ? "Tüm piyasalar" : kind} · ${total}</h2><div class="card list">${res.map(m => {
+    const inList = S.watch.some(w => w.s === m.s) || ALL.includes(m.s);
+    return `<div class="srow"><button class="sopen" data-s="${m.s}"><b>${m.base}</b><span class="muted small">${m.kind}${m.src === "fapi" ? " · vadeli" : ""}</span></button>
+      ${inList ? `<span class="muted small">listede</span>` : `<button class="sadd" data-add="${m.s}">Ekle</button>`}</div>`;
+  }).join("") || `<div class="muted small">Sonuç yok.</div>`}</div>
+  <div class="small muted" style="margin:10px 2px">Kripto: Binance spot (USDT). Hisse/emtia: Binance vadeli TradFi kontratları (geçmişleri kısa, 2025–2026). Borsa İstanbul verisi telefondan alınamıyor; bildirimler için GitHub'daki <b>watchlist.txt</b> dosyasına <b>THYAO.IS</b> gibi yazılabilir.</div>`;
+  return h;
+}
+
+async function pickSymbol(s, add) {
+  const m = S.markets?.find(x => x.s === s);
+  if (!ALL.includes(s) && !S.watch.some(w => w.s === s) && m) {
+    if (!add && !m) return;
+    S.watch.push({ s: m.s, base: m.base, kind: m.kind, src: m.src }); saveWatch();
+    registerFapi(m.src === "fapi" ? [m.s] : []);
+  }
+  if (!ALL.includes(s) && !S.res.perSymbol[s]) {
+    setStatus(`${coin(s)} yükleniyor…`);
+    await addCustom(s);
+    try { Object.assign(S.prices, await livePrices([s])); } catch { /* close price is fine */ }
+  }
+  if (!S.res.perSymbol[s]) { setStatus(`${coin(s)}: veri alınamadı`); return; }
+  S.chartSym = s; localStorage.setItem(LS + "chartSym", s);
+  S.search = null; render(); scrollTo(0, 0);
+}
+
+function searchAfter() {
+  const inp = $("#sq");
+  inp.addEventListener("input", () => {
+    S.search.q = inp.value; const pos = inp.selectionStart;
+    render(); const n = $("#sq"); n.focus(); n.setSelectionRange(pos, pos);
+  });
+  if (!S.search.typed) { inp.focus(); S.search.typed = true; }
+  $("#sclose").addEventListener("click", () => { S.search = null; render(); });
+  $("#skind").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) { S.search.kind = b.dataset.k; render(); } });
+  view.querySelectorAll(".sopen").forEach(b => b.addEventListener("click", () => pickSymbol(b.dataset.s, true)));
+  view.querySelectorAll(".sadd").forEach(b => b.addEventListener("click", () => pickSymbol(b.dataset.add, true)));
+  view.querySelectorAll(".sdel").forEach(b => b.addEventListener("click", () => {
+    S.watch = S.watch.filter(w => w.s !== b.dataset.del); saveWatch();
+    if (S.chartSym === b.dataset.del) S.chartSym = "BTCUSDT";
+    render();
+  }));
+  if (!S.markets) marketList().then(l => { S.markets = l; if (S.search) render(); }).catch(() => {});
+}
+
+function customCard(sym) {
+  const x = S.res.perSymbol[sym], st = x.st, w = S.watch.find(v => v.s === sym);
+  const yrs = (x.days / (x.metal ? 252 : 365)).toFixed(1);
+  let h = `<h2>${coin(sym)} · sistem bu sembolde nasıl olurdu?</h2><div class="card">
+    <div class="small muted" style="margin-bottom:8px">Bu sembol sistemin test listesinde değil. Aynı kurallar (${x.metal ? "kendi EMA100'ü, sadece long" : "BTC filtresi, long + short"}) bu sembolün ${yrs} yıllık (${x.days} mum) geçmişine uygulandı.
+    ${x.days < 500 ? "<b>Veri kısa: sonuçlar güvenilir sayılmaz.</b>" : ""}</div>`;
+  h += st.trades ? `<div class="kv">
+      <div><span>İşlem</span><b>${st.trades}</b></div>
+      <div><span>Kazanma oranı</span><b>${st.winRate.toFixed(0)}%</b></div>
+      <div><span>Ortalama</span><b class="${cls(st.avgR)}">${fR(st.avgR)}</b></div>
+      <div><span>Kâr faktörü</span><b>${Number.isFinite(st.pf) ? st.pf.toFixed(2) : "∞"}</b></div>
+      <div><span>Toplam</span><b class="${cls(st.totalR)}">${fR(st.totalR, 1)}</b></div></div>`
+    : `<div class="small muted">Bu dönemde kurallara uyan işlem olmadı.</div>`;
+  h += `<div class="small muted" style="margin-top:8px">Telefona alarm için bildirim sisteminin <b>watchlist.txt</b> listesine şu satır eklenir: <b>${notifierName(w || { src: "spot", s: sym })}</b></div></div>`;
+  return h;
+}
+
+function mtfHtml(d) {
+  const cell = (tf, label) => {
+    const x = d[tf];
+    if (!x) return `<div><span class="small muted">${label}</span><b class="muted">–</b></div>`;
+    return `<div><span class="small muted">${label}</span><b class="${x.dir > 0 ? "pos" : "negc"}">${x.dir > 0 ? "▲ Yukarı" : "▼ Aşağı"}</b><span class="small muted">${fPct(x.dist)}</span></div>`;
+  };
+  const agree = tfs => { const v = tfs.map(t => d[t]?.dir).filter(x => x != null); return !v.length ? 0 : v.every(x => x === 1) ? 1 : v.every(x => x === -1) ? -1 : 0; };   // a timeframe with too little history is left out
+  const main = agree(["1w", "1d", "4h"]), low = agree(["1h", "30m", "15m"]);
+  const word = v => v > 0 ? `<b class="pos">YUKARI</b>` : v < 0 ? `<b class="negc">AŞAĞI</b>` : `<b class="muted">KARIŞIK</b>`;
+  return `<div class="small muted" style="margin-bottom:6px">Ana yön (H · G · 4S): ${word(main)}</div>
+    <div class="mtf">${cell("1w", "Haftalık")}${cell("1d", "Günlük")}${cell("4h", "4 saat")}</div>
+    <div class="small muted" style="margin:10px 0 6px">Tetik dilimleri (1S · 30dk · 15dk): ${word(low)}</div>
+    <div class="mtf">${cell("1h", "1 saat")}${cell("30m", "30 dk")}${cell("15m", "15 dk")}</div>
+    <div class="small muted" style="margin-top:8px">Yön = son kapanmış mumun EMA50'ye göre konumu. Hizalanma bilgi amaçlıdır; sistemin sinyali günlük kurallarla oluşur.</div>`;
+}
+
 function viewGrafik() {
+  if (S.search) return { html: viewSearch(), after: searchAfter };
   const ps = S.res.perSymbol;
   if (!ps[S.chartSym]) S.chartSym = "BTCUSDT";
   const sym = S.chartSym, x = ps[sym];
-  let h = `<div class="sym-strip" id="symstrip">${ALL.filter(s => ps[s]).map(s => {
+  const strip = [...ALL, ...watchSyms()].filter(s => ps[s]);
+  let h = `<div class="sym-strip" id="symstrip"><button id="opensearch" class="search-btn">${SEARCH_ICON}Ara</button>${strip.map(s => {
     const dot = ps[s].open ? (ps[s].open.side === 1 ? "l" : "s") : ps[s].pending ? (ps[s].pending.side === 1 ? "l" : "s") : "";
     return `<button data-chart="${s}" aria-pressed="${s === sym}"><span class="dot ${dot}"></span>${coin(s)}</button>`;
   }).join("")}</div>`;
   h += `<div class="cx" id="cx"></div>`;
+  h += `<h2>${coin(sym)} · zaman dilimi yönü</h2><div class="card" id="mtfcard"><div class="small muted">Yükleniyor…</div></div>`;
+  if (x.custom) h += customCard(sym);
   const L = levelRows(sym);
   h += `<h2>${coin(sym)} · önemli seviyeler</h2><div class="card"><table class="lvl"><thead><tr><th>Seviye</th><th>Fiyat</th><th>Uzaklık</th></tr></thead><tbody id="lvlbody">${L.rows}</tbody></table>
     <div class="kv" style="margin-top:10px">
@@ -641,15 +759,18 @@ function viewGrafik() {
     <div><i style="border-color:var(--long);border-top-style:dashed"></i><span>20 günlük kanal: kapanış üst çizgiyi kırarsa long, alt çizgiyi kırarsa short sinyali</span></div>
     <div><i style="border-color:var(--warn)"></i>İz süren stop: her gün sadece kâr yönüne kayar</div>
     <div><i class="box" style="background:color-mix(in srgb, var(--long) 25%, transparent)"></i>İşlem alanı: girişten çıkışa, yeşil kârlı · kırmızı zararlı. ▲ L long, ▼ S short girişi, ✕ çıkış ve sonucu (R)</div>
+    <div><i class="box" style="background:color-mix(in srgb, var(--short) 30%, transparent)"></i><span>Destek/Direnç bölgeleri: son 1 yılın dönüş noktalarının yığıldığı fiyatlar (×3 = 3 kez dönmüş). <b>Test:</b> 2022–2026 kripto ve 26 yıllık hisse verisinde bu bölgelerden giriş, rastgele seviyeden girişten iyi çıkmadı (IRL→ERL de öyle). Bu yüzden sinyal ve alarm üretmez; yön ve hedef fikri için bakılır.</span></div>
     <div><i style="border-color:var(--series)"></i>Senin çizimlerin (bu telefonda saklanır)</div>
     <div class="muted">Çizimler ve seviyeler sadece görsel yardımcıdır; sistemin sinyalleri yalnızca yukarıdaki kurallarla oluşur.</div></div>`;
   return { html: h, after: () => {
+    $("#opensearch").addEventListener("click", () => { S.search = { q: "", kind: "Tümü" }; render(); scrollTo(0, 0); });
     $("#symstrip").addEventListener("click", e => {
       const b = e.target.closest("[data-chart]"); if (!b) return;
       S.chartSym = b.dataset.chart; localStorage.setItem(LS + "chartSym", S.chartSym);
       render(); scrollTo(0, 0);
     });
     $("#symstrip [aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    tfDirections(sym).then(d => { const el = $("#mtfcard"); if (el && S.chartSym === sym) el.innerHTML = mtfHtml(d); }).catch(() => {});
     const st = S.chartState[sym] ??= {};
     S.chart = createChart($("#cx"), { p: x.p, trades: x.trades, open: x.open, pending: x.pending, trig: x.trig,
       metal: !!x.metal, sym, name: coin(sym), livePrice: price(sym), fmt, state: st });
