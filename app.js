@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=7";
-import { createChart } from "./chart.js?v=7";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=8";
+import { createChart } from "./chart.js?v=8";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -614,7 +614,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v7</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v8</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
@@ -725,14 +725,14 @@ function mtfHtml(d) {
   const cell = (tf, label) => {
     const x = d[tf];
     if (!x) return `<div><span class="small muted">${label}</span><b class="muted">–</b></div>`;
-    return `<div><span class="small muted">${label}</span><b class="${x.dir > 0 ? "pos" : "negc"}">${x.dir > 0 ? "▲ Yukarı" : "▼ Aşağı"}</b><span class="small muted">${fPct(x.dist)}</span></div>`;
+    return `<div><span class="small muted">${label}</span><b class="${x.dir > 0 ? "pos" : "negc"}">${x.dir > 0 ? "↗ Yukarı" : "↘ Aşağı"}</b><span class="small muted">${fPct(x.dist)}</span></div>`;
   };
   const agree = tfs => { const v = tfs.map(t => d[t]?.dir).filter(x => x != null); return !v.length ? 0 : v.every(x => x === 1) ? 1 : v.every(x => x === -1) ? -1 : 0; };   // a timeframe with too little history is left out
   const main = agree(["1w", "1d", "4h"]), low = agree(["1h", "30m", "15m"]);
   const word = v => v > 0 ? `<b class="pos">YUKARI</b>` : v < 0 ? `<b class="negc">AŞAĞI</b>` : `<b class="muted">KARIŞIK</b>`;
-  return `<div class="small muted" style="margin-bottom:6px">Ana yön (H · G · 4S): ${word(main)}</div>
+  return `<div class="mtf-head"><span>Ana yön · H G 4S</span>${word(main)}</div>
     <div class="mtf">${cell("1w", "Haftalık")}${cell("1d", "Günlük")}${cell("4h", "4 saat")}</div>
-    <div class="small muted" style="margin:10px 0 6px">Tetik dilimleri (1S · 30dk · 15dk): ${word(low)}</div>
+    <div class="mtf-head"><span>Tetik · 1S 30dk 15dk</span>${word(low)}</div>
     <div class="mtf">${cell("1h", "1 saat")}${cell("30m", "30 dk")}${cell("15m", "15 dk")}</div>
     <div class="small muted" style="margin-top:8px">Yön = son kapanmış mumun EMA50'ye göre konumu. Hizalanma bilgi amaçlıdır; sistemin sinyali günlük kurallarla oluşur.</div>`;
 }
@@ -747,17 +747,29 @@ function viewGrafik() {
     const dot = ps[s].open ? (ps[s].open.side === 1 ? "l" : "s") : ps[s].pending ? (ps[s].pending.side === 1 ? "l" : "s") : "";
     return `<button data-chart="${s}" aria-pressed="${s === sym}"><span class="dot ${dot}"></span>${coin(s)}</button>`;
   }).join("")}</div>`;
+  const L = levelRows(sym), px = price(sym), lc = x.p.c[x.p.n - 1], dPct = (px / lc - 1) * 100;
+  let pos;
+  if (x.open) { const m = metrics(x.open); pos = `${sideBadge(x.open.side)}<span class="${cls(m.openR)}"><b>${fR(m.openR)}</b></span><span class="muted">${m.days}. gün · stop ${fmt(x.open.stop)}</span>`; }
+  else if (x.pending) pos = `${sideBadge(x.pending.side)}<span class="badge new">YENİ</span><span class="muted">ilk stop ${fmt(x.pending.stop)}</span>`;
+  else if (x.trig.bias > 0 && (x.metal || x.custom && !x.trig.btc || x.trig.btc > 0)) pos = `<span class="badge flat-b">POZİSYON YOK</span><span class="muted">LONG tetik &gt; <b>${fmt(x.trig.hi)}</b></span>`;
+  else if (x.trig.bias < 0 && x.trig.btc < 0 && !x.metal) pos = `<span class="badge flat-b">POZİSYON YOK</span><span class="muted">SHORT tetik &lt; <b>${fmt(x.trig.lo)}</b></span>`;
+  else pos = `<span class="badge flat-b">POZİSYON YOK</span><span class="muted">${x.metal ? "Bekle: fiyat EMA100'ün altında, metallerde short yok" : "Bekle: coin ve BTC trendi aynı yönde değil"}</span>`;
+  h += `<section class="chart-hero">
+    <div class="ch-top">${avatar(sym)}<div class="ch-name">${coin(sym)}</div><div class="ch-trend ${L.trend > 0 ? "pos" : "negc"}">${L.trend > 0 ? "TREND ↗" : "TREND ↘"}</div></div>
+    <div class="ch-price">${fmt(px)}</div>
+    <div class="ch-chg"><span class="${cls(dPct)}">${fPct(dPct, 2)}</span> son kapanıştan · <span class="${cls(L.ch30)}">${fPct(L.ch30)}</span> 30 gün</div>
+    <div class="ch-pos">${pos}</div>
+  </section>`;
   h += `<div class="cx" id="cx"></div>`;
-  h += `<h2>${coin(sym)} · zaman dilimi yönü</h2><div class="card" id="mtfcard"><div class="small muted">Yükleniyor…</div></div>`;
+  h += `<h2>Zaman dilimleri</h2><div class="card" id="mtfcard"><div class="small muted">Yükleniyor…</div></div>`;
   if (x.custom) h += customCard(sym);
-  const L = levelRows(sym);
-  h += `<h2>${coin(sym)} · önemli seviyeler</h2><div class="card"><table class="lvl"><thead><tr><th>Seviye</th><th>Fiyat</th><th>Uzaklık</th></tr></thead><tbody id="lvlbody">${L.rows}</tbody></table>
+  h += `<h2>Seviyeler</h2><div class="card"><table class="lvl"><thead><tr><th>Seviye</th><th>Fiyat</th><th>Uzaklık</th></tr></thead><tbody id="lvlbody">${L.rows}</tbody></table>
     <div class="kv" style="margin-top:10px">
       <div><span>Trend (EMA100)</span><b class="${L.trend > 0 ? "pos" : "negc"}">${L.trend > 0 ? "Yukarı" : "Aşağı"}</b></div>
       <div><span>ATR(14) · günlük oynaklık</span><b>${fmt(L.atr)}</b><em>${L.atrPct.toFixed(2)}%</em></div>
       <div><span>Son 30 gün</span><b class="${cls(L.ch30)}">${fPct(L.ch30)}</b></div>
     </div></div>`;
-  h += `<h2>Grafikte ne görüyorsun?</h2><div class="card small key-list">
+  h += `<h2>Grafik rehberi</h2><div class="card small key-list">
     <div><i class="box" style="background:var(--long)"></i>Yeşil mum: gün yükselişle kapandı · <i class="box" style="background:var(--short)"></i>kırmızı: düşüşle</div>
     <div><i style="border-color:var(--ink-2)"></i>EMA100: fiyat üstündeyse yükseliş, altındaysa düşüş trendi</div>
     <div><i style="border-color:var(--long);border-top-style:dashed"></i><span>20 günlük kanal: kapanış üst çizgiyi kırarsa long, alt çizgiyi kırarsa short sinyali</span></div>

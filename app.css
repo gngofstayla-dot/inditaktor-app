@@ -447,3 +447,43 @@ button.card.tap:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--b
 .open-chart { background: var(--accent); color: var(--on-accent); font-weight: 800; }
 .meter i { background: var(--ink); }
 .tile b { font-weight: 850; letter-spacing: -.03em; }
+
+/* ---------- v8: chart screen in the bold style ---------- */
+.chart-hero { padding: 8px 4px 16px; }
+.ch-top { display: flex; align-items: center; gap: 10px; }
+.ch-name { font-size: 30px; font-weight: 900; letter-spacing: -.04em; line-height: 1; }
+.ch-trend { margin-left: auto; font-size: 11px; font-weight: 900; letter-spacing: .12em; border: 1.5px solid currentColor; border-radius: 6px; padding: 4px 7px; }
+.ch-price { font-size: clamp(46px, 14vw, 72px); font-weight: 900; letter-spacing: -.055em; line-height: 1; margin: 12px 0 6px; font-variant-numeric: tabular-nums; }
+.ch-chg { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ch-chg span { font-weight: 800; }
+.ch-pos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; }
+.ch-pos > span:not(.badge) b { font-size: 20px; font-weight: 850; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ch-pos .muted b { color: var(--ink); font-size: 15px; }
+.badge.flat-b { background: transparent; color: var(--ink-2); border: 1.5px solid var(--border); }
+
+.sym-strip { padding-bottom: 4px; }
+.sym-strip button { border-radius: 10px; padding: 8px 13px; }
+.sym-strip .search-btn { background: var(--accent) !important; color: var(--on-accent) !important; border-color: var(--accent) !important; font-weight: 800; }
+.sym-strip button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cx { background: transparent; border: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 0; padding: 10px 0; }
+.cx-seg { border-radius: 10px; }
+.cx-seg button { font-weight: 800; }
+.cx-ic { border-radius: 10px; color: var(--ink); background: transparent; }
+.cx-chip { border-radius: 8px; font-weight: 600; }
+.cx-wrap { border-radius: 0; }
+.cx-last { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 800; }
+.cx.cx-fs { background: var(--page); padding: calc(8px + env(safe-area-inset-top)) 8px 8px; }
+
+.mtf-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; }
+.mtf-head span { font-size: 11px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .1em; }
+.mtf-head b { font-size: 22px; font-weight: 900; letter-spacing: -.03em; }
+.mtf + .mtf-head { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.mtf { gap: 0; }
+.mtf div { background: transparent; border-radius: 0; text-align: left; padding: 4px 0 4px 12px; border-left: 1px solid var(--border); }
+.mtf div:first-child { border-left: 0; padding-left: 0; }
+.mtf b { font-size: 16px; font-weight: 850; letter-spacing: -.02em; }
+
+table.lvl td { font-size: 14px; padding: 10px 4px; }
+table.lvl td:nth-child(2) { font-weight: 750; }
+table.lvl th { text-transform: uppercase; letter-spacing: .1em; font-size: 10.5px; }
