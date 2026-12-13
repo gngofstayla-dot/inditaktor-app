@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=8";
-import { createChart } from "./chart.js?v=8";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=9";
+import { createChart } from "./chart.js?v=9";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -439,7 +439,19 @@ function metalResearch(sym) {
 // ---------------------------------------------------------------- Hesap
 function viewHesap() {
   const ps = S.res.perSymbol;
-  let h = `<h2>Hesap ayarları</h2><div class="card">
+  const rows = SYMBOLS.map(s => ({ s, ...need(s) }));
+  const okCount = rows.filter(r => S.balance >= r.balTyp).length;
+  let h = `<section class="hero">
+    <div class="hero-k">Bakiye</div>
+    <div class="hero-dir hero-num">${S.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}<span class="hero-unit">USDT</span></div>
+    <div class="hero-sub">Stop olan her işlem en fazla <b>${fUsd(riskUsd())}</b> kaybettirir.</div>
+    <div class="hero-stats">
+      <div class="hs main"><span>İşlem başı risk</span><b>%${S.risk}</b><em>${S.risk === 0.5 ? "test edilen değer" : "test edilen: %0,5"}</em></div>
+      <div class="hs"><span>Kaldıraç</span><b>${S.lev}x</b><em>teminat</em></div>
+      <div class="hs"><span>Emir</span><b class="${okCount === rows.length ? "pos" : "negc"}">${okCount}/${rows.length}</b><em>coine yeter</em></div>
+    </div>
+  </section>
+  <h2>Ayarlar</h2><div class="card">
     <label class="field"><span>Bakiye (USDT)</span><input type="number" id="balance" inputmode="decimal" min="0" step="any" value="${S.balance}"></label>
     <div class="two">
       <label class="field"><span>İşlem başı risk (%)</span><input type="number" id="risk" inputmode="decimal" min="0.05" max="5" step="0.05" value="${S.risk}"></label>
@@ -447,11 +459,9 @@ function viewHesap() {
     </div>
     <div class="small muted">Risk = stop olursa kaybedeceğin tutar: <b>${fUsd(riskUsd())}</b>. Test edilen değer %0,5. Kaldıraç kaybı büyütmez, sadece bağlanan teminatı azaltır.</div></div>`;
 
-  const rows = SYMBOLS.map(s => ({ s, ...need(s) }));
   const allTyp = Math.max(...rows.map(r => r.balTyp)), allWorst = Math.max(...rows.map(r => r.balWorst));
-  const okCount = rows.filter(r => S.balance >= r.balTyp).length;
   const btc = rows.find(r => r.s === "BTCUSDT");
-  h += `<h2>Short için ne kadar gerekli?</h2><div class="card">
+  h += `<h2>Gereken bakiye</h2><div class="card">
     <div class="small">Short açmak için <b>Binance Vadeli (USDT-M)</b> hesabı gerekir; spot hesapta short yapılamaz. Borsa her emir için en az bir tutar ister. Sistemin pozisyon boyu <b>bakiye × risk ÷ stop mesafesi</b> olduğu için bu alt sınıra ulaşacak kadar bakiye gerekir.</div>
     <div class="tiles in-card">
       <div class="tile"><span>Tipik sinyal için</span><b>${fUsd(Math.ceil(allTyp / 50) * 50)}</b><em>10 coinin hepsi</em></div>
@@ -461,7 +471,7 @@ function viewHesap() {
     <table><thead><tr><th>Coin</th><th>Min. emir $</th><th>Tipik stop</th><th>Gereken</th><th></th></tr></thead><tbody>`;
   for (const r of rows.sort((a, b) => b.balTyp - a.balTyp)) {
     const ok = S.balance >= r.balTyp;
-    h += `<tr><td>${coin(r.s)}</td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td>
+    h += `<tr><td><span class="cn">${avatar(r.s, true)}${coin(r.s)}</span></td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td>
       <td class="st ${ok ? "pos" : "negc"}">${ok ? ICON.ok + " yeter" : ICON.no + " az"}</td></tr>`;
   }
   h += `</tbody></table>
@@ -477,14 +487,14 @@ function viewHesap() {
   }
   const metalNeed = METALS.filter(s => ps[s]).map(s => ({ s, ...need(s) }));
   if (metalNeed.length) {
-    h += `<h2>Altın & gümüş için gereken</h2><div class="card"><table><thead><tr><th></th><th>Min. emir $</th><th>Tipik stop</th><th>Gereken</th><th></th></tr></thead><tbody>`;
+    h += `<h2>Altın & gümüş</h2><div class="card"><table><thead><tr><th></th><th>Min. emir $</th><th>Tipik stop</th><th>Gereken</th><th></th></tr></thead><tbody>`;
     for (const r of metalNeed) {
       const ok = S.balance >= r.balTyp;
-      h += `<tr><td>${coin(r.s)}</td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td><td class="st ${ok ? "pos" : "negc"}">${ok ? ICON.ok + " yeter" : ICON.no + " az"}</td></tr>`;
+      h += `<tr><td><span class="cn">${avatar(r.s, true)}${coin(r.s)}</span></td><td>${+r.minOrder.toFixed(2)}</td><td>${r.typ.toFixed(1)}%</td><td>${fUsd(Math.ceil(r.balTyp))}</td><td class="st ${ok ? "pos" : "negc"}">${ok ? ICON.ok + " yeter" : ICON.no + " az"}</td></tr>`;
     }
     h += `</tbody></table><div class="small muted note">Binance XAUUSDT / XAGUSDT vadelide en küçük emir 5 USDT ve 0,001 ons. Metallerde sadece long açılır. Stop mesafesi kriptodan dar olduğu için pozisyon değeri bakiyeye göre daha büyük çıkar, kaldıraç ve tasfiye fiyatına dikkat.</div></div>`;
   }
-  h += `<h2>Şimdi girersen · emir büyüklüğü</h2>`;
+  h += `<h2>Emir büyüklüğü · şimdi girersen</h2>`;
   if (!items.length) h += `<div class="card muted">Hesaplanacak açık işlem veya sinyal yok.</div>`;
   let totN = 0, totM = 0, totRisk = 0;
   for (const it of items) {
@@ -494,11 +504,10 @@ function viewHesap() {
       continue;
     }
     if (z.ok) { totN += z.notional; totM += z.margin; totRisk += z.realRisk; }
-    h += `<div class="card calc ${z.ok ? "" : "dim"}"><div class="top-line"><b>${coin(it.s)}</b>${sideBadge(it.side)}<span class="small muted">${it.kind}</span></div>
+    h += `<div class="card calc ${z.ok ? "" : "dim"}"><div class="top-line">${avatar(it.s)}<div><b class="calc-sym">${coin(it.s)}</b><div class="small muted">${it.kind}</div></div>${sideBadge(it.side)}<span class="big-r">${z.ok ? fUsd(z.notional).replace(" USDT", "") + `<em>USDT pozisyon</em>` : `–<em>emir verilemez</em>`}</span></div>
       ${z.ok ? "" : `<div class="small negc">Bakiye bu giriş için yetersiz: %${S.risk} riskle emir ${fUsd(z.notional)} olur, borsa en az ${fUsd(z.minOrder)} ister. Bu stop mesafesiyle gereken bakiye ≈ <b>${fUsd(Math.ceil(z.minOrder * z.stopPct / S.risk))}</b>.</div>`}
       <div class="kv">
         <div><span>Miktar</span><b>${z.qty.toFixed(z.decimals)} ${coin(it.s)}</b></div>
-        <div><span>Pozisyon değeri</span><b>${fUsd(z.notional)}</b></div>
         <div><span>Teminat (${S.lev}x)</span><b>${fUsd(z.margin)}</b></div>
         <div><span>Stop</span><b>${fmt(it.stop)}</b></div>
         <div><span>Stop mesafesi</span><b>${z.stopPct.toFixed(2)}%</b></div>
@@ -523,17 +532,18 @@ function viewPerformans() {
   const st = stats(R.trades, S.risk);
   const cut = CFG.start + (Date.now() - CFG.start) * (1 - CFG.oosFraction);
   const oos = stats(R.trades.filter(t => t.entryTime >= cut), S.risk);
-  let h = `<h2>Geçmiş test · 2022'den bugüne · 10 coin</h2>
-    <div class="tiles">
-      <div class="tile"><span>İşlem</span><b>${st.trades}</b><em>ayda ≈${st.perMonth.toFixed(1)}</em></div>
-      <div class="tile"><span>Kazanma oranı</span><b>${st.winRate.toFixed(0)}%</b></div>
-      <div class="tile"><span>Ort. işlem</span><b class="${cls(st.avgR)}">${fR(st.avgR)}</b></div>
-      <div class="tile"><span>Profit factor</span><b>${st.pf.toFixed(2)}</b></div>
-      <div class="tile"><span>Toplam</span><b class="${cls(st.totalR)}">${fR(st.totalR, 0)}</b></div>
-      <div class="tile"><span>Maks. düşüş</span><b class="negc">${st.maxDD.toFixed(0)}%</b><em>%${S.risk} riskle</em></div>
+  let h = `<section class="hero ${st.totalR >= 0 ? "is-long" : "is-short"}">
+    <div class="hero-k">Geçmiş test · 2022'den bugüne · 10 coin</div>
+    <div class="hero-dir hero-num">${fR(st.totalR, 0)}</div>
+    <div class="hero-sub">${st.trades} işlem, ayda ≈${st.perMonth.toFixed(1)}. Kazanma oranı <b>%${st.winRate.toFixed(0)}</b>, maliyetler dahil.</div>
+    <div class="hero-stats">
+      <div class="hs main"><span>Profit factor</span><b>${st.pf.toFixed(2)}</b><em>1'in üstü kârlı</em></div>
+      <div class="hs"><span>Ort. işlem</span><b class="${cls(st.avgR)}">${fR(st.avgR)}</b><em>işlem başı</em></div>
+      <div class="hs"><span>Düşüş</span><b class="negc">${st.maxDD.toFixed(0)}%</b><em>en büyük</em></div>
     </div>
+  </section>
     <div class="small muted note">Komisyon %0,05 ve kayma %0,02 her iki yönde dahil. Test dışı son %30 dönem: ort. ${oos.trades ? fR(oos.avgR) : "–"} (${oos.trades} işlem). Geçmiş sonuç gelecek garantisi değildir.</div>
-    <h2>Kümülatif sonuç (R)</h2><div class="card"><div class="chart-wrap" id="eq"></div></div>`;
+    <h2>Kümülatif sonuç</h2><div class="card"><div class="chart-wrap" id="eq"></div></div>`;
 
   const dirRow = (name, a) => {
     const tot = a.reduce((x, y) => x + y.R, 0);
@@ -549,7 +559,7 @@ function viewPerformans() {
   h += `<h2>Coin bazında</h2><div class="card"><table><thead><tr><th>Coin</th><th>İşlem</th><th>Toplam</th><th class="bar"></th></tr></thead><tbody>`;
   for (const r of rows.sort((a, b) => b.tot - a.tot)) {
     const w = Math.abs(r.tot) / maxAbs * 50;
-    h += `<tr class="tap" data-sym="${r.s}"><td>${coin(r.s)}</td><td>${r.n}</td><td class="${cls(r.tot)}">${fR(r.tot, 1)}</td>
+    h += `<tr class="tap" data-sym="${r.s}"><td><span class="cn">${avatar(r.s, true)}${coin(r.s)}</span></td><td>${r.n}</td><td class="${cls(r.tot)}">${fR(r.tot, 1)}</td>
       <td class="bar"><div class="hbar"><span class="mid"></span><i style="${r.tot >= 0 ? `left:50%;width:${w}%;background:var(--series)` : `right:50%;width:${w}%;background:var(--neg)`}"></i></div></td></tr>`;
   }
   h += `</tbody></table></div>`;
@@ -563,17 +573,17 @@ function viewPerformans() {
   }
   h += `</tbody></table></div>`;
 
-  h += `<h2>Altın & Gümüş · 2000–2026 · yalnızca long</h2><div class="card"><table><thead><tr><th></th><th>İşlem</th><th>Ort.</th><th>PF</th><th>Rastgele</th><th>Kanıt</th></tr></thead><tbody>`;
+  h += `<h2>Altın & Gümüş · 2000–2026</h2><div class="card"><table><thead><tr><th></th><th>İşlem</th><th>Ort.</th><th>PF</th><th>Rastgele</th><th>Kanıt</th></tr></thead><tbody>`;
   for (const s of METALS) {
     const r = METAL_INFO[s].res;
-    h += `<tr class="tap" data-sym="${s}"><td>${coin(s)}</td><td>${r.trades}</td><td class="pos">${fR(r.avgR)}</td><td>${r.pf.toFixed(2)}</td><td>${fR(r.randomR)}</td><td class="st ${METAL_INFO[s].evidence === "strong" ? "pos" : "negc"}">${METAL_INFO[s].evidence === "strong" ? "güçlü" : "zayıf"}</td></tr>`;
+    h += `<tr class="tap" data-sym="${s}"><td><span class="cn">${avatar(s, true)}${coin(s)}</span></td><td>${r.trades}</td><td class="pos">${fR(r.avgR)}</td><td>${r.pf.toFixed(2)}</td><td>${fR(r.randomR)}</td><td class="st ${METAL_INFO[s].evidence === "strong" ? "pos" : "negc"}">${METAL_INFO[s].evidence === "strong" ? "güçlü" : "zayıf"}</td></tr>`;
   }
   h += `</tbody></table><div class="small muted note">26 yıllık günlük vadeli verisi. "Rastgele": aynı stop ve çıkışla rastgele günlerde long girişin ortalaması. Altın rastgeleyi açıkça geçiyor, gümüş geçmiyor. Metallerde short testte zarar ettiği için kapalı.</div></div>`;
 
   const closed = R.trades.filter(t => t.reason !== "open").sort((a, b) => b.exitTime - a.exitTime).slice(0, 12);
   h += `<h2>Son kapanan işlemler</h2><div class="card"><table><thead><tr><th>Coin</th><th>Yön</th><th>Çıkış</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
   for (const t of closed)
-    h += `<tr class="tap" data-sym="${t.symbol}"><td>${coin(t.symbol)}</td><td>${t.side === 1 ? "Long" : "Short"}</td><td>${fDate(t.exitTime)}</td><td>${t.bars}</td><td class="${cls(t.R)}">${fR(t.R)}</td></tr>`;
+    h += `<tr class="tap" data-sym="${t.symbol}"><td><span class="cn">${avatar(t.symbol, true)}${coin(t.symbol)}</span></td><td>${t.side === 1 ? "Long" : "Short"}</td><td>${fDate(t.exitTime)}</td><td>${t.bars}</td><td class="${cls(t.R)}">${fR(t.R)}</td></tr>`;
   h += `</tbody></table></div>`;
 
   return { html: h, after: () => {
@@ -614,7 +624,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v8</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v9</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik

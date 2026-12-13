@@ -487,3 +487,40 @@ button.card.tap:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--b
 table.lvl td { font-size: 14px; padding: 10px 4px; }
 table.lvl td:nth-child(2) { font-weight: 750; }
 table.lvl th { text-transform: uppercase; letter-spacing: .1em; font-size: 10.5px; }
+
+/* ---------- v9: Hesap + Performans in the bold style ---------- */
+.hero-num { font-variant-numeric: tabular-nums; align-items: baseline; flex-wrap: wrap; font-size: clamp(50px, 15vw, 80px); }
+.hero-unit { font-size: .28em; font-weight: 800; letter-spacing: .02em; color: var(--ink-2); }
+
+/* tables everywhere */
+table { font-size: 14px; }
+th { text-transform: uppercase; letter-spacing: .1em; font-size: 10.5px; font-weight: 700; padding-bottom: 9px; }
+td { padding: 11px 4px; }
+td:first-child { font-weight: 800; }
+td.pos, td.negc { font-weight: 800; }
+.cn { display: inline-flex; align-items: center; gap: 8px; }
+.cn .av.sm { width: 22px; height: 22px; font-size: 10px; }
+tr.tap:hover td { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.hbar { height: 8px; }
+.hbar i { border-radius: 2px; }
+.hbar i[style*="--series"] { background: var(--long) !important; }
+.hbar i[style*="--neg"] { background: var(--short) !important; }
+
+/* tiles inside cards become a ruled stat row */
+.tiles.in-card { gap: 0; margin: 16px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.tiles.in-card .tile { background: transparent; border: 0; border-left: 1px solid var(--border); border-radius: 0; padding: 12px 0 12px 12px; }
+.tiles.in-card .tile:first-child { border-left: 0; padding-left: 0; }
+.tiles.in-card .tile span { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; font-weight: 700; }
+.tiles.in-card .tile b { font-size: 18px; }
+
+/* settings form */
+label.field span { text-transform: uppercase; letter-spacing: .1em; font-size: 10.5px; font-weight: 700; }
+input[type=number] { font-size: 24px; font-weight: 850; letter-spacing: -.03em; background: transparent; border: 1.5px solid var(--border); padding: 10px 14px; font-variant-numeric: tabular-nums; }
+input[type=number]:focus { outline: none; border-color: var(--ink); }
+
+/* order size cards */
+.card.calc .top-line { gap: 10px; margin-bottom: 14px; }
+.calc-sym { font-size: 20px; font-weight: 900; letter-spacing: -.03em; display: block; line-height: 1.1; }
+.card.calc .big-r { font-size: 20px; }
+td { white-space: nowrap; } table { font-size: 13.5px; }
+.big-r { white-space: nowrap; } .card.calc .top-line > div { min-width: 0; }
