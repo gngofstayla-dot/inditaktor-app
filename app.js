@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=10";
-import { createChart } from "./chart.js?v=10";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=11";
+import { createChart } from "./chart.js?v=11";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -337,16 +337,29 @@ function viewDetail(sym) {
   const t = ps.open || null;
   const closed = ps.trades.filter(x => x.reason !== "open");
   const shown = t || closed[closed.length - 1];
-  let h = `<div class="detail-head"><button class="icon-btn back" id="back" aria-label="Geri">${ICON.back}</button>
-    <div><div class="sym big">${avatar(sym)}${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`} ${evBadge(sym)}</div>
-    <div class="small muted">Anlık ${fmt(px)} USDT</div></div></div>`;
+  const trendUp = px > p.e[p.n - 1], dPct = (px / p.c[p.n - 1] - 1) * 100;
+  const m0 = t ? metrics(t) : null;
+  let h = `<div class="detail-head"><button class="icon-btn back" id="back" aria-label="Geri">${ICON.back}</button><span class="dh-k">Detay</span>${evBadge(sym)}</div>
+  <section class="chart-hero">
+    <div class="ch-top">${avatar(sym)}<div class="ch-name">${coin(sym)}</div><div class="ch-trend ${trendUp ? "pos" : "negc"}">${trendUp ? "TREND ↗" : "TREND ↘"}</div></div>
+    <div class="ch-price">${fmt(px)}</div>
+    <div class="ch-chg"><span class="${cls(dPct)}">${fPct(dPct, 2)}</span> son kapanıştan · USDT</div>
+    <div class="ch-pos">${t ? `${sideBadge(t.side)}<span class="muted">${m0.days}. gün · giriş ${fmt(t.entry)}</span>`
+      : ps.pending ? `${sideBadge(ps.pending.side)}<span class="badge new">YENİ</span><span class="muted">bugün açılışta giriş · ilk stop ${fmt(ps.pending.stop)}</span>`
+      : `<span class="badge flat-b">POZİSYON YOK</span><span class="muted">tetik seviyeleri aşağıda</span>`}</div>
+    ${t ? `<div class="hero-stats">
+      <div class="hs main"><span>Açık kâr</span><b class="${cls(m0.openR)}">${fR(m0.openR)}</b><em>${fUsd(m0.openR * riskUsd(), true)}</em></div>
+      <div class="hs"><span>Kilitli</span><b class="${cls(m0.lockR)}">${fR(m0.lockR, 1)}</b><em>${fUsd(m0.lockR * riskUsd(), true)}</em></div>
+      <div class="hs"><span>Stopa</span><b class="${m0.room <= 0 ? "negc" : ""}">${Math.abs(m0.room).toFixed(1)}%</b><em>${fmt(t.stop)}</em></div>
+    </div>` : ""}
+  </section>`;
 
   h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div>
     <button class="open-chart" id="openchart">Mum grafiği ve çizim araçları ›</button></div>`;
 
   if (t) {
-    const m = metrics(t);
-    h += `<h2>İşlem detayı</h2><div class="card"><div class="kv">
+    const m = m0;
+    h += `<h2>İşlem</h2><div class="card"><div class="kv">
       <div><span>Açılış</span><b>${fDate(t.entryTime)}</b></div>
       <div><span>Süre</span><b>${m.days} gün</b></div>
       <div><span>Giriş fiyatı</span><b>${fmt(t.entry)}</b></div>
@@ -362,7 +375,7 @@ function viewDetail(sym) {
     </div><div class="small muted note">Stop her günlük kapanışta en iyi kapanışın 3 × ATR ${t.side === -1 ? "üstüne" : "altına"} çekilir; asla geri gitmez. Fiyat stopa değerse işlem kapanır.</div></div>`;
   } else {
     const g = ps.trig;
-    h += `<h2>Tetik seviyeleri (bir sonraki kapanış)</h2><div class="card"><div class="kv">
+    h += `<h2>Tetik seviyeleri</h2><div class="card"><div class="kv">
       <div><span>20 gün en yüksek</span><b>${fmt(g.hi)}</b><em>${fPct((g.hi / px - 1) * 100)}</em></div>
       <div><span>20 gün en düşük</span><b>${fmt(g.lo)}</b><em>${fPct((g.lo / px - 1) * 100)}</em></div>
       <div><span>EMA100</span><b>${fmt(p.e[p.n - 1])}</b></div>
@@ -376,20 +389,20 @@ function viewDetail(sym) {
   const sh = ps.trades.filter(x => x.side === -1), lg = ps.trades.filter(x => x.side === 1);
   const tot = a => a.reduce((x, y) => x + y.R, 0);
   if (ps.metal) h += metalResearch(sym);
-  else h += `<h2>${coin(sym)} geçmiş test · 2022'den beri</h2><div class="card"><div class="kv">
+  else h += `<h2>Geçmiş test · 2022'den beri</h2><div class="card"><div class="kv">
     <div><span>İşlem</span><b>${st.trades}</b></div>
     <div><span>Kazanma</span><b>${st.trades ? st.winRate.toFixed(0) + "%" : "–"}</b></div>
     <div><span>Toplam</span><b class="${cls(st.totalR || 0)}">${st.trades ? fR(st.totalR, 1) : "–"}</b></div>
-    <div><span>Short</span><b>${sh.length} · <span class="${cls(tot(sh))}">${fR(tot(sh), 1)}</span></b></div>
-    <div><span>Long</span><b>${lg.length} · <span class="${cls(tot(lg))}">${fR(tot(lg), 1)}</span></b></div>
+    <div><span>Short</span><b class="${cls(tot(sh))}">${fR(tot(sh), 1)}</b><em>${sh.length} işlem</em></div>
+    <div><span>Long</span><b class="${cls(tot(lg))}">${fR(tot(lg), 1)}</b><em>${lg.length} işlem</em></div>
     <div><span>Ort. süre</span><b>${st.trades ? Math.round(ps.trades.reduce((a, x) => a + x.bars, 0) / st.trades) + " gün" : "–"}</b></div>
   </div></div>`;
   const last = [...ps.trades].reverse().slice(0, 8);
   if (last.length) {
-    if (ps.metal) h += `<h2>Binance verisinde son işlemler</h2>`;
+    h += `<h2>${ps.metal ? "Binance verisinde son işlemler" : "Son işlemler"}</h2>`;
     h += `<div class="card"><table><thead><tr><th>Yön</th><th>Giriş</th><th>Gün</th><th>Sonuç</th></tr></thead><tbody>`;
     for (const x of last)
-      h += `<tr><td>${x.side === 1 ? "Long" : "Short"}</td><td>${fDate(x.entryTime)}</td><td>${x.bars}</td><td class="${x.reason === "open" ? "" : cls(x.R)}">${x.reason === "open" ? "açık" : fR(x.R)}</td></tr>`;
+      h += `<tr><td>${sideBadge(x.side)}</td><td>${fDate(x.entryTime)}</td><td>${x.bars}</td><td class="${x.reason === "open" ? "" : cls(x.R)}">${x.reason === "open" ? "açık" : fR(x.R)}</td></tr>`;
     h += `</tbody></table></div>`;
   }
 
@@ -420,7 +433,7 @@ function viewDetail(sym) {
 function metalResearch(sym) {
   const i = METAL_INFO[sym], r = i.res;
   const beats = r.avgR > r.randomP95;
-  return `<h2>${i.name} araştırması · 2000–2026 · yalnızca long</h2><div class="card"><div class="kv">
+  return `<h2>Araştırma · 2000–2026</h2><div class="card"><div class="kv">
     <div><span>İşlem</span><b>${r.trades}</b><em>26 yılda</em></div>
     <div><span>Kazanma</span><b>${r.win.toFixed(0)}%</b></div>
     <div><span>Ort. işlem</span><b class="pos">${fR(r.avgR)}</b></div>
@@ -632,7 +645,7 @@ function viewBilgi() {
     <p>Takip listesine eklemek istediğin sembolleri <b>watchlist.txt</b> dosyasına yazarsın. Bu uygulama ise aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</p></div>
     <div class="card warn-card small"><b>Önemli</b>
     <p>Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez. Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</p></div>
-    <div class="ver">İNDİTAKTÖR · v10</div>`;
+    <div class="ver">İNDİTAKTÖR · v11</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik

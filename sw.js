@@ -1,6 +1,6 @@
 // App shell cache. Market data always comes from the network (fresh prices).
-const CACHE = "inditaktor-v10";
-const SHELL = ["./", "index.html", "app.css?v=10", "app.js?v=10", "engine.js?v=10", "chart.js?v=10", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "inditaktor-v11";
+const SHELL = ["./", "index.html", "app.css?v=11", "app.js?v=11", "engine.js?v=11", "chart.js?v=11", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
