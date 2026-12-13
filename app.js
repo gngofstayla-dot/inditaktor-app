@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=6";
-import { createChart } from "./chart.js?v=6";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=7";
+import { createChart } from "./chart.js?v=7";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -245,21 +245,19 @@ const legend = items => `<div class="legend">${items.map(i =>
 function viewIslemler() {
   const R = S.res, ps = R.perSymbol;
   const up = R.btcBias > 0, down = R.btcBias < 0;
-  let h = `<div class="card banner ${up ? "is-long" : down ? "is-short" : ""}">
-    <div class="regime">${up ? "▲" : down ? "▼" : "•"}</div>
-    <div><div class="regime-title">Piyasa yönü: <b>${up ? "YUKARI" : down ? "AŞAĞI" : "NÖTR"}</b></div>
-    <div class="small">BTC günlük EMA100'ün ${up ? "üstünde: sistem yalnızca <b>LONG</b> açar." : down ? "altında: sistem yalnızca <b>SHORT</b> açar." : "üzerinde değil."}</div>
-    <div class="small muted">Sinyal günlük kapanışta (03:00 TR) oluşur, fiyatlar canlıdır.</div></div></div>`;
-
   const open = SYMBOLS.map(s => ps[s].open).filter(Boolean).map(t => ({ t, ...metrics(t) })).sort((a, b) => b.lockR - a.lockR);
-  if (open.length) {
-    const sumOpen = open.reduce((a, o) => a + o.openR, 0), sumLock = open.reduce((a, o) => a + o.lockR, 0);
-    h += `<div class="tiles">
-      <div class="tile"><span>Açık işlem</span><b>${open.length}</b></div>
-      <div class="tile"><span>Açık kâr</span><b class="${cls(sumOpen)}">${fR(sumOpen, 1)}</b><em>${fUsd(sumOpen * riskUsd(), true)}</em></div>
-      <div class="tile"><span>Stopta kilitli</span><b class="${cls(sumLock)}">${fR(sumLock, 1)}</b><em>${fUsd(sumLock * riskUsd(), true)}</em></div>
-    </div><div class="small muted note">USDT karşılıkları ${fUsd(S.balance)} bakiye ve %${S.risk} risk içindir (Hesap sekmesinden değiştirilir).</div>`;
-  }
+  const sumOpen = open.reduce((a, o) => a + o.openR, 0), sumLock = open.reduce((a, o) => a + o.lockR, 0);
+  let h = `<section class="hero ${up ? "is-long" : down ? "is-short" : ""}">
+    <div class="hero-k">Piyasa yönü · BTC günlük</div>
+    <div class="hero-dir">${up ? "YUKARI" : down ? "AŞAĞI" : "NÖTR"}<span class="hero-arrow">${up ? "↗" : down ? "↘" : "→"}</span></div>
+    <div class="hero-sub">${up ? "BTC EMA100'ün üstünde. Sistem yalnızca <b>LONG</b> açar." : down ? "BTC EMA100'ün altında. Sistem yalnızca <b>SHORT</b> açar." : "BTC EMA100 üzerinde. Yeni işlem yok."}</div>
+    ${open.length ? `<div class="hero-stats">
+      <div class="hs main"><span>Açık kâr</span><b class="${cls(sumOpen)}">${fR(sumOpen, 1)}</b><em>${fUsd(sumOpen * riskUsd(), true)}</em></div>
+      <div class="hs"><span>İşlem</span><b>${open.length}</b><em>açık</em></div>
+      <div class="hs"><span>Kilitli</span><b class="${cls(sumLock)}">${fR(sumLock, 1)}</b><em>${fUsd(sumLock * riskUsd(), true)}</em></div>
+    </div>` : ""}
+  </section>`;
+  if (open.length) h += `<div class="small muted note">USDT karşılıkları ${fUsd(S.balance)} bakiye ve %${S.risk} risk içindir. Sinyal günlük kapanışta (03:00 TR) oluşur.</div>`;
 
   const pend = SYMBOLS.filter(s => ps[s].pending);
   if (pend.length) {
@@ -276,15 +274,15 @@ function viewIslemler() {
   for (const o of open) {
     const hit = o.room <= 0, p = ps[o.t.symbol].p;
     h += `<button class="card pos-card tap" data-sym="${o.t.symbol}"><div class="row1">${avatar(o.t.symbol)}<span class="sym">${coin(o.t.symbol)}</span>${sideBadge(o.t.side)}
-      ${hit ? `<span class="badge warn">⚠ STOP GEÇİLDİ</span>` : ""}<span class="since">${o.days}. gün</span><span class="chev">${ICON.chev}</span></div>
+      ${hit ? `<span class="badge warn">⚠ STOP GEÇİLDİ</span>` : ""}<span class="big-r ${cls(o.openR)}">${fR(o.openR)}<em>${fUsd(o.openR * riskUsd(), true)}</em></span><span class="chev">${ICON.chev}</span></div>
       ${sparkline(p, o.t)}
       <div class="kv">
         <div><span>Giriş</span><b>${fmt(o.t.entry)}</b></div>
         <div><span>Anlık fiyat</span><b>${fmt(o.px)}</b></div>
         <div><span>Güncel stop</span><b>${fmt(o.t.stop)}</b></div>
-        <div><span>Açık kâr</span><b class="${cls(o.openR)}">${fR(o.openR)}</b></div>
         <div><span>Stopta kilitli</span><b class="${cls(o.lockR)}">${fR(o.lockR)}</b></div>
         <div><span>Stopa uzaklık</span><b class="${hit ? "negc" : ""}">${Math.abs(o.room).toFixed(1)}%</b></div>
+        <div><span>Süre</span><b>${o.days}. gün</b></div>
       </div></button>`;
   }
   if (open.length) h += legend([{ name: "Fiyat, son 60 gün", color: "var(--series)" }, { name: "İzleyen stop", color: "var(--short)", dash: true }]);
@@ -616,7 +614,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v6</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v7</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
