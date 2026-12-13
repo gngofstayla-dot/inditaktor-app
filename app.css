@@ -557,3 +557,29 @@ td { white-space: nowrap; } table { font-size: 13.5px; }
 .kv { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kv div b { overflow-wrap: anywhere; }
 td .badge { font-size: 9.5px; padding: 3px 6px; }
+
+/* ---------- v12: search in the bold style ---------- */
+.dh-n { margin-right: 0; }
+.search-hero { display: flex; align-items: center; gap: 10px; margin: 14px 2px 14px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.sh-ic { color: var(--ink-2); display: grid; }
+.sh-ic svg { width: 26px; height: 26px; }
+.search-hero input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: clamp(26px, 7.6vw, 40px); font-weight: 900; letter-spacing: -.04em; padding: 0;
+}
+.search-hero input::placeholder { color: color-mix(in srgb, var(--ink-2) 60%, transparent); font-weight: 800; }
+.search-hero input::-webkit-search-cancel-button { filter: grayscale(1); }
+.kind-seg { display: flex; width: 100%; margin-bottom: 4px; }
+.kind-seg button { flex: 1; justify-content: center; padding: 8px 4px; font-size: 13px; }
+
+.card.list { padding: 2px 16px; }
+.srow { gap: 10px; }
+.sopen { align-items: center; gap: 10px; padding: 12px 0; color: var(--ink); }
+.sopen b { font-size: 17px; font-weight: 900; letter-spacing: -.02em; }
+.sopen .small { font-size: 12px; }
+.sadd { border: 0; background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 850; white-space: nowrap; }
+.in-list { font-size: 10px; font-weight: 900; letter-spacing: .12em; color: var(--ink-2); border: 1.5px solid var(--border); border-radius: 6px; padding: 4px 7px; }
+.sdel { border-radius: 8px; }
+.s-empty { padding: 18px 0; }
+.s-empty b { display: block; font-size: 20px; font-weight: 900; letter-spacing: -.03em; }
+.s-empty span { font-size: 13px; color: var(--ink-2); }

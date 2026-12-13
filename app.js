@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=11";
-import { createChart } from "./chart.js?v=11";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=12";
+import { createChart } from "./chart.js?v=12";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -645,7 +645,7 @@ function viewBilgi() {
     <p>Takip listesine eklemek istediğin sembolleri <b>watchlist.txt</b> dosyasına yazarsın. Bu uygulama ise aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</p></div>
     <div class="card warn-card small"><b>Önemli</b>
     <p>Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez. Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</p></div>
-    <div class="ver">İNDİTAKTÖR · v11</div>`;
+    <div class="ver">İNDİTAKTÖR · v12</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
@@ -678,11 +678,11 @@ const SEARCH_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden
 function viewSearch() {
   const q = S.search.q.trim().toUpperCase(), kind = S.search.kind;
   const kinds = ["Tümü", "Kripto", "Hisse", "Emtia", "Endeks"];
-  let h = `<div class="search-top"><button class="icon-btn" id="sclose" aria-label="Kapat">${ICON.back}</button>
-    <input id="sq" type="search" inputmode="search" autocomplete="off" placeholder="Ara: BTC, PEPE, AAPL, NVDA, Petrol…" value="${S.search.q.replace(/"/g, "")}"></div>
-    <div class="cx-chips" id="skind">${kinds.map(k => `<button class="cx-chip" data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>`;
+  let h = `<div class="detail-head"><button class="icon-btn back" id="sclose" aria-label="Kapat">${ICON.back}</button><span class="dh-k">Piyasa ara</span>${S.markets ? `<span class="dh-k dh-n">${S.markets.length} piyasa</span>` : ""}</div>
+    <div class="search-hero"><span class="sh-ic">${SEARCH_ICON}</span><input id="sq" type="search" inputmode="search" autocomplete="off" placeholder="BTC, AAPL, Petrol…" value="${S.search.q.replace(/"/g, "")}"></div>
+    <div class="cx-seg kind-seg" id="skind">${kinds.map(k => `<button data-k="${k}" aria-pressed="${k === kind}">${k}</button>`).join("")}</div>`;
   if (S.watch.length) h += `<h2>Takip listen</h2><div class="card list">${S.watch.map(w =>
-    `<div class="srow"><button class="sopen" data-s="${w.s}"><b>${w.base}</b><span class="muted small">${w.kind}</span></button>
+    `<div class="srow"><button class="sopen" data-s="${w.s}">${avatar(w.s, true)}<b>${w.base}</b><span class="muted small">${w.kind}</span></button>
      <button class="sdel" data-del="${w.s}" aria-label="${w.base} listeden çıkar">${ICON.no}</button></div>`).join("")}</div>`;
   if (!S.markets) return h + `<div class="card small muted">Piyasa listesi yükleniyor…</div>`;
   const alias = { PETROL: "CL", BRENT: "BZ", ALTIN: "XAU", GUMUS: "XAG", GÜMÜŞ: "XAG", BAKIR: "COPPER", DOGALGAZ: "NATGAS", "DOĞALGAZ": "NATGAS" };
@@ -692,10 +692,10 @@ function viewSearch() {
   const total = res.length; res = res.slice(0, 60);
   h += `<h2>${qq ? "Sonuçlar" : kind === "Tümü" ? "Tüm piyasalar" : kind} · ${total}</h2><div class="card list">${res.map(m => {
     const inList = S.watch.some(w => w.s === m.s) || ALL.includes(m.s);
-    return `<div class="srow"><button class="sopen" data-s="${m.s}"><b>${m.base}</b><span class="muted small">${m.kind}${m.src === "fapi" ? " · vadeli" : ""}</span></button>
-      ${inList ? `<span class="muted small">listede</span>` : `<button class="sadd" data-add="${m.s}">Ekle</button>`}</div>`;
-  }).join("") || `<div class="muted small">Sonuç yok.</div>`}</div>
-  <div class="small muted" style="margin:10px 2px">Kripto: Binance spot (USDT). Hisse/emtia: Binance vadeli TradFi kontratları (geçmişleri kısa, 2025–2026). Borsa İstanbul verisi telefondan alınamıyor; bildirimler için GitHub'daki <b>watchlist.txt</b> dosyasına <b>THYAO.IS</b> gibi yazılabilir.</div>`;
+    return `<div class="srow"><button class="sopen" data-s="${m.s}">${avatar(m.s, true)}<b>${m.base}</b><span class="muted small">${m.kind}${m.src === "fapi" ? " · vadeli" : ""}</span></button>
+      ${inList ? `<span class="in-list">LİSTEDE</span>` : `<button class="sadd" data-add="${m.s}">+ Ekle</button>`}</div>`;
+  }).join("") || `<div class="s-empty"><b>Sonuç yok</b><span>Başka bir yazım dene: kısa kod (AAPL) veya Türkçe ad (Altın).</span></div>`}</div>
+  <div class="small muted note">Kripto: Binance spot (USDT). Hisse/emtia: Binance vadeli TradFi kontratları (geçmişleri kısa, 2025–2026). Borsa İstanbul verisi telefondan alınamıyor; bildirimler için GitHub'daki <b>watchlist.txt</b> dosyasına <b>THYAO.IS</b> gibi yazılabilir.</div>`;
   return h;
 }
 
