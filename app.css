@@ -583,3 +583,15 @@ td .badge { font-size: 9.5px; padding: 3px 6px; }
 .s-empty { padding: 18px 0; }
 .s-empty b { display: block; font-size: 20px; font-weight: 900; letter-spacing: -.03em; }
 .s-empty span { font-size: 13px; color: var(--ink-2); }
+
+/* ---------- v13: robot screen ---------- */
+.mode-b { font-size: 10px; font-weight: 900; letter-spacing: .12em; padding: 5px 8px; border-radius: 6px; border: 1.5px solid var(--border); color: var(--ink-2); }
+.mode-b.live { background: var(--short); border-color: var(--short); color: #fff; }
+.hero-k .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.hero-k .dot.on { background: var(--long); box-shadow: 0 0 0 4px color-mix(in srgb, var(--long) 22%, transparent); }
+.hero-k .dot.off { background: var(--short); }
+.hero-dir small { font-size: .32em; font-weight: 800; letter-spacing: 0; color: var(--ink-2); margin-left: 6px; }
+.link-btn { display: block; margin: 6px auto 10px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 10px; }
+.warn-card span { display: block; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+#robotbtn { margin-right: -2px; }
+#robotbtn svg { display: block; }

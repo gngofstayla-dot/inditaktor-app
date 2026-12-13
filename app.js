@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=12";
-import { createChart } from "./chart.js?v=12";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=13";
+import { createChart } from "./chart.js?v=13";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -31,6 +31,7 @@ const S = {
   watch: loadWatch(),
   search: null,                 // {q, kind} while the search screen is open
   markets: null,
+  robot: { open: false, data: null, err: null, loading: false, fetched: 0, edit: false },
 };
 registerFapi(S.watch.filter(w => w.src === "fapi").map(w => w.s));
 const watchSyms = () => S.watch.map(w => w.s).filter(s => !ALL.includes(s));
@@ -645,7 +646,7 @@ function viewBilgi() {
     <p>Takip listesine eklemek istediğin sembolleri <b>watchlist.txt</b> dosyasına yazarsın. Bu uygulama ise aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</p></div>
     <div class="card warn-card small"><b>Önemli</b>
     <p>Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez. Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</p></div>
-    <div class="ver">İNDİTAKTÖR · v12</div>`;
+    <div class="ver">İNDİTAKTÖR · v13</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
@@ -824,6 +825,94 @@ function viewGrafik() {
   } };
 }
 
+// ---------------------------------------------------------------- Robot (watch only)
+// The trading robot runs on the user's PC and posts a short status to ntfy topic "<channel>-robot".
+// The channel name is stored only on this phone (localStorage), never in the app's code.
+const ago = t => { const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000)); return m < 1 ? "az önce" : m < 60 ? `${m} dk önce` : m < 1440 ? `${Math.floor(m / 60)} sa ${m % 60} dk önce` : `${Math.floor(m / 1440)} gün önce`; };
+
+async function robotFetch() {
+  const ch = localStorage.getItem(LS + "robotCh");
+  if (!ch) return;
+  S.robot.loading = true;
+  try {
+    const r = await fetch(`https://ntfy.sh/${encodeURIComponent(ch)}-robot/json?poll=1&since=latest`, { cache: "no-store" });
+    if (!r.ok) throw new Error("ntfy " + r.status);
+    const lines = (await r.text()).trim().split("\n").filter(Boolean);
+    const msg = lines.length ? JSON.parse(lines[lines.length - 1]) : null;
+    S.robot.data = msg ? JSON.parse(msg.message) : null;
+    S.robot.err = null;
+  } catch (e) { S.robot.err = String(e.message || e); }
+  S.robot.loading = false; S.robot.fetched = Date.now();
+  if (S.robot.open) { const y = scrollY; render(); scrollTo(0, y); }
+}
+
+function viewRobot() {
+  const ch = localStorage.getItem(LS + "robotCh");
+  const d = S.robot.data;
+  let h = `<div class="detail-head"><button class="icon-btn back" id="rclose" aria-label="Kapat">${ICON.back}</button><span class="dh-k">Robot</span>${d ? `<span class="mode-b ${d.mod === "CANLI" ? "live" : ""}">${d.mod === "CANLI" ? "GERÇEK HESAP" : d.mod === "TESTNET" ? "DENEME HESABI" : "KÂĞIT · EMİR YOK"}</span>` : ""}</div>`;
+  if (!ch || S.robot.edit) {
+    return h + `<section class="hero"><div class="hero-k">Robotu bağla</div><div class="hero-title">Robotu telefondan izle.</div>
+      <div class="hero-sub">Robot bilgisayarında çalışır ve durumunu ntfy kanalın üzerinden gönderir. <b>anahtar_gir.bat</b>'ta yazdığın ntfy kanal adını buraya yaz. Kanal adı sadece bu telefonda saklanır.</div></section>
+      <div class="card"><label class="field"><span>ntfy kanal adı</span><input id="rch" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${(ch || "").replace(/"/g, "")}" placeholder="kanal adı"></label>
+      <button class="open-chart" id="rsave">Kaydet ve bağlan</button></div>`;
+  }
+  if (!d) {
+    return h + `<section class="hero"><div class="hero-k">Robot</div><div class="hero-title">${S.robot.loading || !S.robot.fetched ? "Bağlanıyor…" : "Robottan haber yok."}</div>
+      <div class="hero-sub">${S.robot.err ? `Okunamadı: ${S.robot.err}. ` : ""}Bilgisayarda <b>robot_baslat.bat</b> açık mı? Robot en az 30 dakikada bir durum gönderir; ntfy son 12 saati saklar.</div></section>
+      <button class="link-btn" id="redit">Kanal adını değiştir</button>`;
+  }
+  const stale = Date.now() - new Date(d.t) > 45 * 60000;
+  const openR = p => p.px ? (p.px - p.entry) * p.side / p.risk : 0;
+  const openUsd = p => p.px ? (p.px - p.entry) * p.side * p.qty : 0;
+  const totR = d.poz.reduce((a, p) => a + openR(p), 0), totU = d.poz.reduce((a, p) => a + openUsd(p), 0);
+  h += `<section class="hero">
+    <div class="hero-k"><span class="dot ${stale ? "off" : "on"}"></span>${stale ? `Robottan ${ago(d.t)} haber yok` : `Çalışıyor · ${ago(d.t)}`}</div>
+    <div class="hero-dir">${d.bakiye ? Number(d.bakiye.toplam).toLocaleString("en-US", { maximumFractionDigits: 0 }) : "–"}<small> USDT</small></div>
+    <div class="hero-sub">Robot her günlük kapanışta (03:00) sinyal arar, girer ve stopu Binance'e koyar. İşlem başına risk %${d.risk}.</div>
+    <div class="hero-stats">
+      <div class="hs main"><span>Açık kâr</span><b class="${cls(totR)}">${d.poz.length ? fR(totR, 1) : "–"}</b><em>${d.poz.length ? fUsd(totU, true) : "pozisyon yok"}</em></div>
+      <div class="hs"><span>İşlem</span><b>${d.poz.length}</b><em>açık</em></div>
+      <div class="hs"><span>Serbest</span><b>${d.bakiye ? Number(d.bakiye.serbest).toLocaleString("en-US", { maximumFractionDigits: 0 }) : "–"}</b><em>USDT</em></div>
+    </div></section>`;
+  if (d.hata) h += `<div class="warn-card"><b>Son hata</b><span>${d.hata.replace(/</g, "&lt;")}</span></div>`;
+  h += `<h2>Açık işlemler${d.poz.length ? " · " + d.poz.length : ""}</h2>`;
+  if (!d.poz.length) h += `<div class="card small muted">Şu an robotun açık işlemi yok. Yeni sinyal gelince kendisi girer.</div>`;
+  for (const p of [...d.poz].sort((a, b) => openR(b) - openR(a))) {
+    const lock = (p.stop - p.entry) * p.side / p.risk;
+    h += `<div class="card pos-card"><div class="row1">${avatar(p.s)}<span class="sym">${coin(p.s)}</span>${sideBadge(p.side)}
+      <span class="big-r ${cls(openR(p))}">${fR(openR(p))}<em>${fUsd(openUsd(p), true)}</em></span></div>
+      <div class="kv">
+        <div><span>Giriş</span><b>${fmt(p.entry)}</b></div>
+        <div><span>Anlık</span><b>${p.px ? fmt(p.px) : "–"}</b></div>
+        <div><span>Stop (Binance)</span><b>${fmt(p.stop)}</b></div>
+        <div><span>Kilitli</span><b class="${cls(lock)}">${fR(lock, 1)}</b></div>
+        <div><span>Miktar</span><b>${p.qty}</b><em>${fUsd(p.qty * p.entry)}</em></div>
+        <div><span>Açılış</span><b>${fDate(p.opened)}</b><em>${p.lev ? p.lev + "x izole" : ""}</em></div>
+      </div></div>`;
+  }
+  if (d.kapali?.length) {
+    h += `<h2>Son kapananlar</h2><div class="card"><table><thead><tr><th>Yön</th><th>Coin</th><th>Tarih</th><th>Sonuç</th></tr></thead><tbody>`;
+    for (const x of [...d.kapali].reverse())
+      h += `<tr><td>${sideBadge(x.side)}</td><td><span class="cn">${avatar(x.s, true)}${coin(x.s)}</span></td><td>${fDate(x.t)}</td><td class="${cls(x.R)}">${fR(x.R)}<br><span class="small">${fUsd(x.usdt, true)}</span></td></tr>`;
+    h += `</tbody></table></div>`;
+  }
+  h += `<div class="small muted note">Bu ekran yalnızca izler; emirleri bilgisayardaki robot verir. Fiyatlar robotun son gönderdiği değerlerdir.</div>
+    <button class="link-btn" id="redit">Kanal adını değiştir</button>`;
+  return h;
+}
+
+function robotAfter() {
+  $("#rclose").addEventListener("click", () => { S.robot.open = false; S.robot.edit = false; render(); scrollTo(0, 0); });
+  $("#redit")?.addEventListener("click", () => { S.robot.edit = true; render(); });
+  $("#rsave")?.addEventListener("click", () => {
+    const v = $("#rch").value.trim();
+    if (!v) return;
+    localStorage.setItem(LS + "robotCh", v);
+    S.robot = { ...S.robot, edit: false, data: null, fetched: 0 };
+    render(); robotFetch();
+  });
+}
+
 // ---------------------------------------------------------------- render
 function render() {
   updateStatus();
@@ -838,8 +927,8 @@ function render() {
     return;
   }
   S.chart?.destroy(); S.chart = null;
-  document.body.classList.toggle("wide", S.tab === "grafik" && !S.detail);
-  const out = S.detail ? viewDetail(S.detail)
+  document.body.classList.toggle("wide", S.tab === "grafik" && !S.detail && !S.robot.open);
+  const out = S.robot.open ? { html: viewRobot(), after: robotAfter } : S.detail ? viewDetail(S.detail)
     : { islemler: viewIslemler, grafik: viewGrafik, hesap: viewHesap, performans: viewPerformans, bilgi: viewBilgi }[S.tab]();
   view.innerHTML = typeof out === "string" ? out : out.html;
   if (out.after) out.after();
@@ -868,11 +957,15 @@ addEventListener("popstate", () => {
 });
 
 document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
-  S.tab = b.dataset.tab;
+  S.tab = b.dataset.tab; S.robot.open = false;
   if (S.detail) { S.lastScroll = 0; history.back(); return; }        // popstate closes the detail and re-renders
   render(); scrollTo({ top: 0 });
 }));
 $("#refresh").addEventListener("click", () => refreshAll(false));
+$("#robotbtn").addEventListener("click", () => {
+  S.robot.open = true; S.robot.edit = false; render(); scrollTo(0, 0); robotFetch();
+});
+setInterval(() => S.robot.open && document.visibilityState === "visible" && robotFetch(), 60_000);
 let resizeT, lastW = innerWidth;
 addEventListener("resize", () => {
   if (innerWidth === lastW) return;                 // ignore mobile URL-bar height changes
