@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=9";
-import { createChart } from "./chart.js?v=9";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=10";
+import { createChart } from "./chart.js?v=10";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -596,35 +596,43 @@ function viewPerformans() {
 
 // ---------------------------------------------------------------- Bilgi
 function viewBilgi() {
-  return `<h2>Sistem nasıl çalışır?</h2><div class="card">
-    <ol class="rules">
-      <li><b>Yön filtresi:</b> BTC ve coin günlük EMA100'ün altındaysa yalnızca short, üstündeyse yalnızca long aranır.</li>
-      <li><b>Giriş:</b> Günlük kapanış son 20 günün en düşüğünün altına inerse short (en yükseğinin üstüne çıkarsa long). Giriş ertesi gün açılışta.</li>
-      <li><b>İlk stop:</b> girişin 2 × ATR(14) ötesi.</li>
-      <li><b>Çıkış:</b> sabit hedef yok. Stop her gün en iyi kapanışın 3 × ATR gerisine çekilir, geri gitmez. Trend sürdükçe kâr büyür.</li>
-      <li><b>Risk:</b> her işlemde bakiyenin %0,5'i. Pozisyon boyu stop mesafesine göre ayarlanır.</li>
-    </ol></div>
-    <h2>Altın & gümüş kuralları</h2><div class="card small">
+  const step = (n, t, d) => `<div class="step"><span class="step-n">${String(n).padStart(2, "0")}</span><div><b>${t}</b><p>${d}</p></div></div>`;
+  return `<section class="hero">
+    <div class="hero-k">Sistem · günlük trend takibi</div>
+    <div class="hero-dir hero-title">Trendi yakala, stopu sürükle.</div>
+    <div class="hero-sub">Uygulama emir vermez. Kuralları hesaplar, seviyeyi söyler; kararı sen verirsin.</div>
+    <div class="hero-stats">
+      <div class="hs main"><span>Giriş</span><b>20 gün</b><em>kırılım</em></div>
+      <div class="hs"><span>Stop</span><b>2×ATR</b><em>sonra 3×ATR</em></div>
+      <div class="hs"><span>Risk</span><b>%0,5</b><em>işlem başı</em></div>
+    </div>
+  </section>
+    <h2>Kurallar</h2><div class="card steps">
+      ${step(1, "Yön filtresi", "BTC ve coin günlük EMA100'ün altındaysa yalnızca short, üstündeyse yalnızca long aranır.")}
+      ${step(2, "Giriş", "Günlük kapanış son 20 günün en düşüğünün altına inerse short, en yükseğinin üstüne çıkarsa long. Giriş ertesi gün açılışta.")}
+      ${step(3, "İlk stop", "Girişin 2 × ATR(14) ötesi.")}
+      ${step(4, "Çıkış", "Sabit hedef yok. Stop her gün en iyi kapanışın 3 × ATR gerisine çekilir, geri gitmez. Trend sürdükçe kâr büyür.")}
+      ${step(5, "Risk", "Her işlemde bakiyenin %0,5'i. Pozisyon boyu stop mesafesine göre ayarlanır.")}
+    </div>
+    <h2>Altın & gümüş</h2><div class="card small">
       <p>Aynı kırılım sistemi, iki farkla: BTC filtresi yerine metalin kendi EMA100'ü kullanılır ve <b>yalnızca long</b> açılır.
       2000–2026 testinde metallerde short zarar ettirdi. Dolar endeksi (DXY) filtresi de denendi; altında katkısı olmadığı için eklenmedi.</p>
       <p><b>Altın:</b> güçlü kanıt (rastgele girişten açıkça iyi). <b>Gümüş:</b> zayıf kanıt; kârlı ama rastgele girişten belirgin şekilde ayrışmıyor.</p>
       <p>Veri: Binance XAUUSDT / XAGUSDT vadeli, hafta içi günlük kapanışlar.</p></div>
-    <h2>Terimler</h2><div class="card small">
-      <p><b>R:</b> işleme girerken riske edilen tutar. +3R, riskin 3 katı kâr demektir.</p>
-      <p><b>Stopta kilitli:</b> fiyat şimdi stopa dönse bile kalacak kâr.</p>
-      <p><b>ATR:</b> bir coinin günlük ortalama hareket aralığı.</p>
-      <p><b>Tasfiye:</b> kaldıraçlı işlemde teminatın bittiği fiyat. Stoptan önce gelmemeli.</p></div>
+    <h2>Terimler</h2><div class="card terms">
+      <div><b>R</b><span>İşleme girerken riske edilen tutar. +3R, riskin 3 katı kâr demektir.</span></div>
+      <div><b>Kilitli</b><span>Fiyat şimdi stopa dönse bile kalacak kâr.</span></div>
+      <div><b>ATR</b><span>Bir coinin günlük ortalama hareket aralığı.</span></div>
+      <div><b>Tasfiye</b><span>Kaldıraçlı işlemde teminatın bittiği fiyat. Stoptan önce gelmemeli.</span></div></div>
     <h2>Neden bu strateji?</h2><div class="card small">
-    Akademik araştırmalarda kriptoda en sağlam bulunan avantaj trend takibidir (time-series momentum).
-    Kendi testimizde OB/FVG, MTF pullback ve likidite sweep kurulumları rastgele girişten iyi çıkmadı, komisyonla zarar etti.
-    Bu sistem denenen 36 parametre setinin 36'sında komisyon sonrası kârlı çıktı.</div>
+    <p>Akademik araştırmalarda kriptoda en sağlam bulunan avantaj trend takibidir (time-series momentum).</p>
+    <p>Kendi testlerimizde OB/FVG, MTF pullback, likidite sweep, destek/direnç bölgeleri ve IRL→ERL girişleri rastgele girişten iyi çıkmadı. Bu sistem denenen 36 parametre setinin 36'sında maliyet sonrası kârlı çıktı.</p></div>
     <h2>Bildirimler</h2><div class="card small">
-    Bildirimler GitHub'da her 4 saatte bir çalışan tarayıcıdan <b>ntfy</b> uygulamasına gelir.
-    Bu uygulama aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</div>
-    <h2>Önemli</h2><div class="card small">
-    Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
-    Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v9</div>`;
+    <p>GitHub'daki tarayıcı <b>30 dakikada bir</b> çalışır ve <b>ntfy</b> uygulamasına yazar: yeni sinyal, stop değişikliği ve fiyat tetik seviyesine yaklaşınca seviye alarmı.</p>
+    <p>Takip listesine eklemek istediğin sembolleri <b>watchlist.txt</b> dosyasına yazarsın. Bu uygulama ise aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</p></div>
+    <div class="card warn-card small"><b>Önemli</b>
+    <p>Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez. Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</p></div>
+    <div class="ver">İNDİTAKTÖR · v10</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik

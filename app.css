@@ -524,3 +524,25 @@ input[type=number]:focus { outline: none; border-color: var(--ink); }
 .card.calc .big-r { font-size: 20px; }
 td { white-space: nowrap; } table { font-size: 13.5px; }
 .big-r { white-space: nowrap; } .card.calc .top-line > div { min-width: 0; }
+
+/* ---------- v10: Bilgi in the bold style ---------- */
+.hero-title { font-size: clamp(40px, 12vw, 64px); line-height: 1; letter-spacing: -.05em; display: block; max-width: 11ch; margin: 6px 0 12px; }
+.card p { margin: 0 0 10px; } .card p:last-child { margin-bottom: 0; }
+.card.small { font-size: 14px; line-height: 1.55; }
+
+.steps { padding: 4px 16px; }
+.step { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border); }
+.step:first-child { border-top: 0; }
+.step-n { flex: none; width: 40px; font-size: 26px; font-weight: 900; letter-spacing: -.05em; line-height: 1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.step b { display: block; font-size: 17px; font-weight: 850; letter-spacing: -.02em; margin-bottom: 3px; }
+.step p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+
+.terms { padding: 4px 16px; }
+.terms div { display: grid; grid-template-columns: 78px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); align-items: baseline; }
+.terms div:first-child { border-top: 0; }
+.terms b { font-size: 17px; font-weight: 900; letter-spacing: -.02em; }
+.terms span { font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+
+.warn-card { margin-top: 28px; border: 1.5px solid var(--short); background: color-mix(in srgb, var(--short) 7%, var(--surface)); }
+.warn-card > b { display: block; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .14em; color: var(--short); margin-bottom: 6px; }
+.ver { text-align: center; margin: 22px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .16em; color: var(--ink-2); }
