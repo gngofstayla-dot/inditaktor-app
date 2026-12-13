@@ -1,6 +1,6 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=5";
-import { createChart } from "./chart.js?v=5";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=6";
+import { createChart } from "./chart.js?v=6";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -45,6 +45,11 @@ const fPct = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + "%"
 const fDate = t => { const d = new Date(t); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`; };
 const fUsd = (x, sign = false) => (sign ? (x >= 0 ? "+" : "−") : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) >= 100 ? 0 : 2 }) + " USDT";
 const coin = s => METAL_INFO[s] ? METAL_INFO[s].name : (S.watch.find(w => w.s === s)?.base ?? s.replace("USDT", ""));
+// coin avatar: brand-like colour per symbol, otherwise a stable hue from the name
+const AV = { BTC: "#f7931a", ETH: "#627eea", SOL: "#9945ff", BNB: "#e0a800", XRP: "#5b6b82", DOGE: "#c2a633", AVAX: "#e84142",
+  LINK: "#2a5ada", ADA: "#3468d1", LTC: "#7d8aa0", XAUUSDT: "#c9a227", XAGUSDT: "#9aa3ad" };
+const avColor = s => AV[s] || AV[s.replace("USDT", "")] || `hsl(${[...s].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % 360} 55% 48%)`;
+const avatar = (s, sm) => `<span class="av${sm ? " sm" : ""}" style="--c:${avColor(s)}">${METAL_INFO[s] ? (s === "XAUUSDT" ? "Au" : "Ag") : coin(s).slice(0, 1)}</span>`;
 const evBadge = s => METAL_INFO[s] ? (METAL_INFO[s].evidence === "strong"
   ? `<span class="badge ev-strong">GÜÇLÜ KANIT</span>` : `<span class="badge ev-weak">ZAYIF KANIT</span>`) : "";
 // typical / widest initial stop (%) from the 2000-2026 metal research (Binance history is too short)
@@ -100,7 +105,8 @@ function updateStatus() {
   if (S.error) return setStatus("Bağlantı hatası");
   if (!S.res) return setStatus("Yükleniyor…");
   const p = S.priceTime ? S.priceTime.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) : "–";
-  setStatus(`Fiyat ${p} · Son kapanış ${fDate(S.res.asOf + DAY).slice(0, 5)}`);
+  setStatus(`Canlı ${p}`);
+  $("#status").title = `Son günlük kapanış ${fDate(S.res.asOf + DAY)}`;
 }
 
 // position metrics for an open trade at the live price
@@ -260,7 +266,7 @@ function viewIslemler() {
     h += `<h2>Yeni sinyal · bugün açılış</h2>`;
     for (const s of pend) {
       const g = ps[s].pending, px = price(s), stopPct = Math.abs(px - g.stop) / px * 100;
-      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(g.side)}<span class="badge new">YENİ</span><span class="chev">${ICON.chev}</span></div>
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1">${avatar(s)}<span class="sym">${coin(s)}</span>${sideBadge(g.side)}<span class="badge new">YENİ</span><span class="chev">${ICON.chev}</span></div>
         <div class="kv"><div><span>Giriş ≈</span><b>${fmt(px)}</b></div><div><span>İlk stop</span><b>${fmt(g.stop)}</b></div><div><span>Stop mesafesi</span><b>${stopPct.toFixed(2)}%</b></div></div></button>`;
     }
   }
@@ -269,7 +275,7 @@ function viewIslemler() {
   if (!open.length) h += `<div class="card muted">Sistem şu an hiçbir coinde pozisyonda değil.</div>`;
   for (const o of open) {
     const hit = o.room <= 0, p = ps[o.t.symbol].p;
-    h += `<button class="card pos-card tap" data-sym="${o.t.symbol}"><div class="row1"><span class="sym">${coin(o.t.symbol)}</span>${sideBadge(o.t.side)}
+    h += `<button class="card pos-card tap" data-sym="${o.t.symbol}"><div class="row1">${avatar(o.t.symbol)}<span class="sym">${coin(o.t.symbol)}</span>${sideBadge(o.t.side)}
       ${hit ? `<span class="badge warn">⚠ STOP GEÇİLDİ</span>` : ""}<span class="since">${o.days}. gün</span><span class="chev">${ICON.chev}</span></div>
       ${sparkline(p, o.t)}
       <div class="kv">
@@ -292,7 +298,7 @@ function viewIslemler() {
       if (g.bias > 0 && g.btc > 0) txt = `LONG tetik: kapanış &gt; <b>${fmt(g.hi)}</b> (${fPct((g.hi / px - 1) * 100)})`;
       else if (g.bias < 0 && g.btc < 0) txt = `SHORT tetik: kapanış &lt; <b>${fmt(g.lo)}</b> (${fPct((g.lo / px - 1) * 100)})`;
       else txt = `Bekle: coin ve BTC trendi aynı yönde değil`;
-      h += `<button class="flat tap" data-sym="${s}"><span class="sym">${coin(s)}</span><span class="num">${fmt(px)}</span><span class="chev">${ICON.chev}</span><span class="trg">${txt}</span></button>`;
+      h += `<button class="flat tap" data-sym="${s}">${avatar(s, true)}<span class="sym">${coin(s)}</span><span class="num">${fmt(px)}</span><span class="chev">${ICON.chev}</span><span class="trg">${txt}</span></button>`;
     }
     h += `</div>`;
   }
@@ -309,18 +315,18 @@ function metalSection() {
     const x = ps[s], px = price(s);
     if (x.open) {
       const m = metrics(x.open);
-      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(1)}${evBadge(s)}<span class="since">${m.days}. gün</span><span class="chev">${ICON.chev}</span></div>
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1">${avatar(s)}<span class="sym">${coin(s)}</span>${sideBadge(1)}${evBadge(s)}<span class="since">${m.days}. gün</span><span class="chev">${ICON.chev}</span></div>
         ${sparkline(x.p, x.open)}
         <div class="kv"><div><span>Giriş</span><b>${fmt(x.open.entry)}</b></div><div><span>Anlık fiyat</span><b>${fmt(m.px)}</b></div><div><span>Güncel stop</span><b>${fmt(x.open.stop)}</b></div>
         <div><span>Açık kâr</span><b class="${cls(m.openR)}">${fR(m.openR)}</b></div><div><span>Stopta kilitli</span><b class="${cls(m.lockR)}">${fR(m.lockR)}</b></div><div><span>Stopa uzaklık</span><b class="${m.room <= 0 ? "negc" : ""}">${Math.abs(m.room).toFixed(1)}%</b></div></div></button>`;
     } else if (x.pending) {
-      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span>${sideBadge(1)}<span class="badge new">YENİ</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1">${avatar(s)}<span class="sym">${coin(s)}</span>${sideBadge(1)}<span class="badge new">YENİ</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
         <div class="kv"><div><span>Giriş ≈</span><b>${fmt(px)}</b></div><div><span>İlk stop</span><b>${fmt(x.pending.stop)}</b></div><div><span>Stop mesafesi</span><b>${(Math.abs(px - x.pending.stop) / px * 100).toFixed(2)}%</b></div></div></button>`;
     } else {
       const g = x.trig;
       const txt = g.bias > 0 ? `LONG tetik: kapanış &gt; <b>${fmt(g.hi)}</b> (${fPct((g.hi / px - 1) * 100)})`
         : `Bekle: fiyat EMA100'ün altında (${fmt(x.p.e[x.p.n - 1])}). Metallerde short açılmaz.`;
-      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1"><span class="sym">${coin(s)}</span><span class="small muted">${fmt(px)} $</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
+      h += `<button class="card pos-card tap" data-sym="${s}"><div class="row1">${avatar(s)}<span class="sym">${coin(s)}</span><span class="small muted">${fmt(px)} $</span>${evBadge(s)}<span class="chev">${ICON.chev}</span></div>
         ${sparkline(x.p, null)}<div class="small">${txt}</div></button>`;
     }
   }
@@ -334,7 +340,7 @@ function viewDetail(sym) {
   const closed = ps.trades.filter(x => x.reason !== "open");
   const shown = t || closed[closed.length - 1];
   let h = `<div class="detail-head"><button class="icon-btn back" id="back" aria-label="Geri">${ICON.back}</button>
-    <div><div class="sym big">${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`} ${evBadge(sym)}</div>
+    <div><div class="sym big">${avatar(sym)}${coin(sym)} ${t ? sideBadge(t.side) : ps.pending ? sideBadge(ps.pending.side) + ` <span class="badge new">YENİ</span>` : `<span class="badge flat-b">POZİSYON YOK</span>`} ${evBadge(sym)}</div>
     <div class="small muted">Anlık ${fmt(px)} USDT</div></div></div>`;
 
   h += `<div class="card"><div class="chart-wrap" id="dchart"></div><div id="dlegend"></div>
@@ -610,7 +616,7 @@ function viewBilgi() {
     <h2>Önemli</h2><div class="card small">
     Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez.
     Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</div>
-    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v5</div>`;
+    <div class="small muted" style="text-align:center;margin-top:16px">İNDİTAKTÖR · v6</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
