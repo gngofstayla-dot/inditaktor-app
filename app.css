@@ -595,3 +595,33 @@ td .badge { font-size: 9.5px; padding: 3px 6px; }
 .warn-card span { display: block; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 #robotbtn { margin-right: -2px; }
 #robotbtn svg { display: block; }
+
+/* ---------- v14: altın masası */
+.g-head { margin: 4px 0 12px; }
+.g-subs { overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+.g-subs::-webkit-scrollbar { display: none; }
+.g-subs button { flex: none; padding: 8px 12px; white-space: nowrap; }
+.g-seg2 { margin-bottom: 10px; }
+.g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.g-grid .card { margin: 0; }
+.g-q { display: flex; flex-direction: column; gap: 4px; }
+.g-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.g-p { font-size: 24px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.g-ba { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.g-pill { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; font-style: normal; }
+.g-canlı { color: var(--good); background: color-mix(in srgb, var(--good) 15%, transparent); }
+.g-eski { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.g-hata, .g-yüksek { color: var(--bad); background: color-mix(in srgb, var(--bad) 15%, transparent); }
+.g-pasif { color: var(--ink-2); background: color-mix(in srgb, var(--ink-2) 15%, transparent); }
+.g-news { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--border); color: var(--ink); text-decoration: none; }
+.g-news:last-child { border-bottom: 0; }
+.g-day { font-weight: 800; padding-top: 14px; color: var(--ink-2); font-size: 12px; text-transform: capitalize; }
+#gchart { height: min(62vh, 560px); min-height: 320px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); }
+#gold table { width: 100%; }
+#gold td.num, #gold th { text-align: right; }
+#gold th:first-child, #gold th:nth-child(2) { text-align: left; }
+#gold table { min-width: 0; }
+#gold td, #gold th { white-space: normal; overflow-wrap: anywhere; }
+#gold td.num { white-space: nowrap; }
+.tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tabs button { font-size: 10.5px; min-width: 0; letter-spacing: -.01em; }

@@ -1,6 +1,7 @@
 import { SYMBOLS, METALS, METAL_INFO, CFG, runAll, livePrices, stats, futuresRules, DAY,
-  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=13";
-import { createChart } from "./chart.js?v=13";
+  marketList, analyzeSymbol, registerFapi, tfDirections } from "./engine.js?v=14";
+import { createChart } from "./chart.js?v=14";
+import { mountGold, unmountGold } from "./gold.js?v=14";
 
 const ALL = [...SYMBOLS, ...METALS];
 // user's own symbols (search): [{s, base, kind, src}]
@@ -646,7 +647,7 @@ function viewBilgi() {
     <p>Takip listesine eklemek istediğin sembolleri <b>watchlist.txt</b> dosyasına yazarsın. Bu uygulama ise aynı kuralları Binance verisiyle telefonunda kendisi hesaplar; sunucu ve hesap gerektirmez.</p></div>
     <div class="card warn-card small"><b>Önemli</b>
     <p>Bu uygulama emir vermez ve yatırım tavsiyesi değildir. Geçmiş test sonuçları gelecekteki getiriyi garanti etmez. Kripto ve kaldıraçlı işlemler sermayenin tamamını kaybetme riski taşır. Kararlar ve riskler sana aittir.</p></div>
-    <div class="ver">İNDİTAKTÖR · v13</div>`;
+    <div class="ver">İNDİTAKTÖR · v14</div>`;
 }
 
 // ---------------------------------------------------------------- Grafik
@@ -917,6 +918,13 @@ function robotAfter() {
 function render() {
   updateStatus();
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === S.tab));
+  if (S.tab === "altin" && !S.detail && !S.robot.open) {
+    S.chart?.destroy(); S.chart = null;
+    document.body.classList.remove("wide");
+    mountGold(view);
+    return;
+  }
+  unmountGold();
   if (S.error && !S.res) {
     view.innerHTML = `<div class="card err">Veri alınamadı: ${S.error}<br><span class="small muted">İnternet bağlantını kontrol edip ↻ ile tekrar dene.</span></div>`;
     return;
